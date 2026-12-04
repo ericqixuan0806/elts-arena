@@ -1,0 +1,895 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<!-- v0.12.20：强制浏览器每次重新拉取资源，避免真机缓存旧版导致"已删按钮仍显示" -->
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+<meta http-equiv="Pragma" content="no-cache" />
+<meta http-equiv="Expires" content="0" />
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, viewport-fit=cover, user-scalable=no" />
+<script>
+/* v0.12.20：真机触屏防缩放。iOS Safari 会忽略 user-scalable=no，必须主动拦截手势与双击缩放 */
+(function () {
+  function stop(e) { if (e.cancelable) e.preventDefault(); }
+  document.addEventListener('gesturestart', stop, { passive: false });
+  document.addEventListener('gesturechange', stop, { passive: false });
+  document.addEventListener('gestureend', stop, { passive: false });
+  // 双击缩放由 CSS touch-action:manipulation + viewport maximum-scale=1 负责，
+  // 这里不再拦 touchend，避免吞掉游戏内快速连点按钮的 click。
+})();
+</script>
+<meta name="theme-color" content="#070b10" />
+<!-- 添加到主屏幕：全屏启动（standalone），避免地址栏挤掉 HUD -->
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black" />
+<meta name="apple-mobile-web-app-title" content="ELTS ARENA" />
+<meta name="format-detection" content="telephone=no" />
+<link rel="manifest" href="./manifest.json" />
+<link rel="apple-touch-icon" href="./img/icon-180.png" />
+<title>ELTS ARENA — Cinematic FPS</title>
+<meta name="description" content="ELTS ARENA — 电影级 HDR 网页第一人称射击游戏，支持四张地图、武器改装与云存档。" />
+<link rel="stylesheet" href="./css/style.css" />
+<link rel="stylesheet" href="./css/cinematic.css" />
+<!-- v0.12.22：Netlify 会给站点在 body 末尾异步注入「Powered by Netlify」悬浮徽标
+     （一个固定右下角、z-index 很高的 iframe/div），移动端正好压住开火与换弹键。
+     这里是第一层处理：CSS 全量屏蔽，连命中区域一起干掉（pointer-events:none），
+     即使脚本没跑到也不会挡住触控。 -->
+<style id="netlify-badge-killer-css">
+  #netlify-badge,
+  iframe[name="netlify-badge"],
+  [id^="netlify"],
+  [id*="-netlify"],
+  [class^="netlify"],
+  [class*=" netlify"],
+  iframe[src*="netlify"],
+  a[href*="app.netlify.com"] {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+    width: 0 !important;
+    height: 0 !important;
+    max-width: 0 !important;
+    max-height: 0 !important;
+    overflow: hidden !important;
+    position: absolute !important;
+    left: -9999px !important;
+    top: -9999px !important;
+    z-index: -1 !important;
+  }
+</style>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2 30 9v14L16 30 2 23V9z' fill='%23c9ff3f'/%3E%3Cpath d='M16 9 23 12.5v7L16 23l-7-3.5v-7z' fill='%230b1018'/%3E%3C/svg%3E" />
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js" } }
+</script>
+<!-- v2.1.2 单挑 1v1 联机：Socket.IO 客户端（本地 vendor，不依赖 CDN） -->
+<script src="./vendor/socket.io.min.js"></script>
+</head>
+<body>
+<div id="app">
+  <canvas id="game-canvas" tabindex="-1"></canvas>
+  <!-- v2.0.0 启动加载动画（冒出登录界面前显示：大背景复用大厅动态场景 + 正中游戏名/网址 + 底部进度条） -->
+  <div id="boot-splash" role="status" aria-live="polite">
+    <div class="bs-center">
+      <div class="bs-badge">CINEMATIC HDR · WEBGL FPS</div>
+      <h1 class="bs-title">ELTS ARENA</h1>
+      <div class="bs-url">eltsexam.com</div>
+    </div>
+    <div class="bs-bottom">
+      <div class="bs-meta"><span id="bs-step">初始化 3D 渲染与枪械模组…</span><b id="bs-pct">0%</b></div>
+      <div class="bs-track"><div class="bs-fill" id="bs-fill"></div></div>
+    </div>
+  </div>
+  <script id="boot-splash-runner">
+  (function () {
+    var splash = document.getElementById('boot-splash');
+    var fill = document.getElementById('bs-fill');
+    var pct = document.getElementById('bs-pct');
+    var step = document.getElementById('bs-step');
+    if (!splash) return;
+    var finished = false;
+    function dismiss() {
+      if (finished) return;
+      finished = true;
+      if (fill) fill.style.width = '100%';
+      if (pct) pct.textContent = '100%';
+      splash.classList.add('done');
+      setTimeout(function () { if (splash && splash.parentNode) splash.remove(); }, 420);
+    }
+    splash.addEventListener('click', dismiss);
+    var steps = [
+      [25, '初始化 3D 全局光影与渲染管线…'],
+      [52, '载入流线型枪械模组与第一人称手模…'],
+      [78, '构建沙漠2 / 亚海悬城 / 核弹小镇 / 装卸货场…'],
+      [94, '加载 Web Audio 脚步、换弹与击杀反馈引擎…'],
+      [100, '准备就绪 · 点击或稍候进入']
+    ];
+    var cur = 8;
+    if (fill) fill.style.width = cur + '%';
+    if (pct) pct.textContent = cur + '%';
+    var iv = setInterval(function () {
+      cur = Math.min(100, cur + 12 + Math.floor(Math.random() * 10));
+      if (fill) fill.style.width = cur + '%';
+      if (pct) pct.textContent = cur + '%';
+      for (var i = 0; i < steps.length; i++) {
+        if (cur <= steps[i][0]) { if (step) step.textContent = steps[i][1]; break; }
+      }
+      if (cur >= 100) {
+        clearInterval(iv);
+        setTimeout(dismiss, 180);
+      }
+    }, 50);
+    // 绝对兜底：无论如何 1.8 秒必关闭加载罩，永不卡死
+    setTimeout(dismiss, 1800);
+  })();
+  </script>
+
+
+  <!-- 音频被系统挂起时浮出：轻点任意位置即可恢复（pointer-events:none 不挡操作） -->
+  <div id="sound-hint" class="hidden" role="status" aria-live="polite">
+    <span class="sh-dot"></span>
+    <span class="sh-text">声音已暂停 · 轻点屏幕恢复</span>
+  </div>
+
+  <!-- ================= HUD ================= -->
+  <div id="hud" class="hidden">
+    <canvas id="crosshair-canvas"></canvas>
+    <div class="vignette"></div>
+    <div id="ads-vignette" aria-hidden="true"></div>
+    <!-- 狙击镜：SR 开镜时显示圆形镜框 + 十字线，枪体隐藏，视野清晰（参考 CS/COD） -->
+    <div id="sniper-scope" aria-hidden="true">
+      <div class="scope-mask"></div>
+      <div class="scope-ring"></div>
+      <div class="scope-reticle"></div>
+      <div class="scope-dot"></div>
+    </div>
+    <div id="kill-icon" class="kill-icon" aria-hidden="true"></div>
+    <!-- v0.12.30 低弹药警示（CODM 式）：准星下方一点；v0.12.31 阈值收紧到总弹药 6% -->
+    <div id="ammo-warn" class="ammo-warn" role="status" aria-live="polite"><b></b><span></span></div>
+    <div id="damage-flash" class="damage-flash" aria-hidden="true"></div>
+    <!-- 低血红晕：血量越低边缘越红，回血时逐渐消退（CODM 式） -->
+    <div id="blood-vignette" class="blood-vignette" aria-hidden="true"></div>
+    <div id="hp-edge-glow" aria-hidden="true"></div>
+    <div id="hp-banner" class="hidden" role="status" aria-live="polite"><b id="hp-zone-label">P1</b><span id="hp-zone-state">前往占领热点</span><em id="hp-zone-timer">01:00</em></div>
+    <!-- 受击方向指示器：来袭方向的红色弧形，1 秒淡出 -->
+    <div id="damage-directions" class="damage-directions" aria-hidden="true"></div>
+
+    <!-- 团队死斗阵亡等待：与重生倒计时同源，重生瞬间自动消失 -->
+    <div id="respawn-hint" class="hidden" role="status" aria-live="polite">
+      <b>阵亡</b><span>3s 后重生</span>
+    </div>
+
+    <!-- 左上角：地图俯视图 + 当前位置（数据来自 World.captureMap，与实机碰撞体同源） -->
+    <div class="minimap" id="minimap" aria-hidden="true">
+      <div class="mm-head">
+        <span class="mm-title" id="mm-map">—</span>
+      </div>
+      <canvas id="minimap-canvas" width="204" height="204"></canvas>
+      <div class="mm-foot">
+        <span id="mm-pos">X 0 · Z 20</span>
+        <span class="mm-live">LIVE</span>
+      </div>
+    </div>
+
+    <div class="hud-top">
+      <div class="brand">ELTS ARENA<span>竞技场 · PVE 波次</span></div>
+    </div>
+
+    <div class="coin-pill">
+      <span class="coin-glyph"></span>
+      <span id="hud-coins">0</span>
+    </div>
+    <div class="kill-pill"><span>击杀</span><b id="kill-count">0</b></div>
+
+    <div class="wave-pill" id="wave-pill">
+      <span>第 <b id="wave-num">1</b> 波</span>
+      <span class="wave-sep">·</span>
+      <span>剩余 <b id="wave-left">3</b></span>
+    </div>
+    <!-- 团队死斗比分条：蓝队（玩家） vs 红队 + 倒计时 -->
+    <div class="tdm-pill" id="tdm-pill">
+      <span class="tdm-side blue">蓝队 <b id="tdm-blue">0</b></span>
+      <span class="tdm-mid" id="tdm-time">05:00</span>
+      <span class="tdm-side red"><b id="tdm-red">0</b> 红队</span>
+    </div>
+    <div class="sync-tag" id="sync-tag">云存档已同步</div>
+
+    <div class="hud-br">
+      <div class="weapon-tag"><span id="weapon-name">VK-47</span><em>突击步枪</em></div>
+    </div>
+
+    <!-- v0.12.6：弹药移到屏幕底部正中（CODM 布局），不挡右侧开火区 -->
+    <div class="hud-bc">
+      <div class="ammo-row">
+        <span class="ammo-mag" id="ammo-mag">30</span>
+        <span class="ammo-slash">/</span>
+        <span class="ammo-reserve" id="ammo-reserve">120</span>
+      </div>
+      <div class="reload-track" id="reload-track"><i id="reload-fill"></i></div>
+    </div>
+
+    <div class="hint-bar" id="hint-bar">
+      <span><b>WASD</b> 移动</span><span class="sep">·</span>
+      <span><b>Shift</b> 冲刺</span><span class="sep">·</span>
+      <span><b>空格</b> 跳跃</span><span class="sep">·</span>
+      <span><b>C</b> 蹲</span><span class="sep">·</span>
+      <span><b>Shift+C</b> 滑铲</span><span class="sep">·</span>
+      <span id="hint-fire"><b>左键</b> 开火</span><span class="sep">·</span>
+      <span id="hint-ads"><b>右键</b> 开镜</span><span class="sep">·</span>
+      <span><b>R</b> 换弹</span><span class="sep">·</span>
+      <span><b>1/2/3 · 滚轮</b> 切枪</span><span class="sep">·</span>
+      <span><b>T</b> 检视</span><span class="sep">·</span>
+      <span><b>B</b> 背包</span><span class="sep">·</span>
+      <span><b>Esc</b> 暂停</span>
+    </div>
+
+    <!-- 底部中央：血条（移到正下方） -->
+    <div class="hp-bottom" id="hp-bottom">
+      <span class="hp-label">HP</span>
+      <div class="hp-track"><i id="hp-fill"></i></div>
+      <b id="hp-num">100</b>
+    </div>
+
+    <!-- 武器槽位指示器（右下角武器信息上方） -->
+    <div class="slot-bar" id="slot-bar">
+      <div class="slot-chip active" id="slot-primary"><b>1</b><span>主武器</span></div>
+      <div class="slot-chip" id="slot-secondary"><b>2</b><span>副武器</span></div>
+      <div class="slot-chip" id="slot-melee"><b>3</b><span>近战</span></div>
+    </div>
+
+    <!-- 闯关准备倒计时 -->
+    <div class="prep-banner" id="prep-banner">
+      <div class="prep-title">准备阶段</div>
+      <div class="prep-count"><b id="prep-num">10</b>s 后开始</div>
+      <div class="prep-hint">按 <b>B</b> 打开背包调整装备</div>
+    </div>
+
+    <!-- 团队死斗开局读秒：GO 解锁瞬间闪现大字 -->
+    <div id="go-flash" class="go-flash" aria-hidden="true">GO!</div>
+
+    <!-- 触控层（v0.12 移动端 / 平板）：摇杆与按钮由 TouchControls 动态注入 -->
+    <div id="touch-ui" class="touch-ui hidden" aria-hidden="true"></div>
+
+    <!-- 游戏内背包面板（准备阶段可开，切枪/皮肤） -->
+    <div class="loadout-overlay hidden" id="loadout-overlay">
+      <div class="loadout-sheet">
+        <div class="loadout-head">
+          <h2>战前背包</h2>
+          <button class="lp-close" id="loadout-close">✕</button>
+        </div>
+        <div class="loadout-body" id="loadout-body"></div>
+        <div class="loadout-foot">按 <b>B</b> 或 <b>Esc</b> 关闭 · 选择武器后立即装备</div>
+      </div>
+    </div>
+
+    <div class="toast-wrap" id="toast-wrap"></div>
+
+    <!-- v2.1.3 局内打字系统：右侧聊天面板（Enter/T 开启，滚动记录，单挑联机互通） -->
+    <div id="chat-box" class="hidden">
+      <div class="chat-head">
+        <span>战场频道</span>
+        <span class="chat-hint">Enter 发送 · Esc 关闭</span>
+      </div>
+      <div id="chat-log" aria-live="polite"></div>
+      <div class="chat-input-row">
+        <input id="chat-input" maxlength="80" autocomplete="off" spellcheck="false"
+               placeholder="输入消息…" />
+        <button id="chat-send" type="button">发送</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= AUTH ================= -->
+  <section id="auth-screen">
+    <div class="auth-brand">
+      <div class="logo-row">
+        <div class="logo-mark"><i></i><i></i><i></i></div>
+        <div>
+          <div class="logo-text">ELTS ARENA</div>
+          <div class="logo-sub">ELTSEXAM.COM · WEBGL FPS</div>
+        </div>
+      </div>
+
+      <h1 class="auth-title">电影级<wbr><span>战术射击场</span></h1>
+      <p class="auth-desc">
+        纯浏览器运行的 3D 第一人称射击场。v3.0.0 采用完整 HDR 渲染、电影色调映射、
+        多尺度高光扩散与程序化 PBR 微表面；保留原有四张地图、武器改装、战术移动与战斗规则。
+      </p>
+
+      <div class="feature-grid">
+        <div class="feature"><b>HDR 电影渲染</b><small>多尺度 Bloom / 深度接触阴影 / ACES / FXAA</small></div>
+        <div class="feature"><b>射击手感</b><small>瞬时枪口照明 / 运动曳光 / 抛壳 / 材质命中反馈</small></div>
+        <div class="feature"><b>程序化 PBR</b><small>金属拉丝 / 混凝土气孔 / 木纹 / 积水环境反射</small></div>
+        <div class="feature"><b>四档视觉质量</b><small>从 4096 电影阴影到性能优先，战斗规则完全不变</small></div>
+      </div>
+    </div>
+
+    <div class="auth-card">
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-mode="signin" role="tab">登录</button>
+        <button class="tab" data-mode="signup" role="tab">注册</button>
+      </div>
+
+      <form id="auth-form" autocomplete="on" novalidate>
+        <div class="field">
+          <label for="email">邮箱</label>
+          <input id="email" name="email" type="email" inputmode="email" autocomplete="email"
+                 placeholder="player@example.com" spellcheck="false" />
+        </div>
+        <div class="field">
+          <label for="password">密码</label>
+          <input id="password" name="password" type="password" autocomplete="current-password"
+                 placeholder="至少 6 位字符" />
+        </div>
+        <div class="field hidden" id="confirm-field">
+          <label for="password2">确认密码</label>
+          <input id="password2" name="password2" type="password" autocomplete="new-password"
+                 placeholder="再输入一次" />
+        </div>
+
+        <label class="auth-remember" id="auth-remember-row">
+          <input type="checkbox" id="auth-remember" />
+          <span>记住账号与密码，下次自动登录</span>
+        </label>
+
+        <div class="auth-msg" id="auth-msg"></div>
+
+        <button class="btn btn-primary btn-block" id="auth-submit" type="submit">
+          <span id="auth-submit-label">登录并进入</span>
+        </button>
+      </form>
+
+      <div class="divider">或</div>
+
+      <button class="btn btn-block" id="guest-btn" type="button">游客试玩（仅本地存档）</button>
+
+      <div class="storage-badge">
+        <span class="dot"></span>
+        <span id="storage-badge-text">存档：本地模拟云端（浏览器）</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= LOBBY ================= -->
+  <section id="lobby-screen" class="hidden">
+    <div class="lobby-veil"></div>
+
+    <!-- 左上：用户名 / 等级 -->
+    <div class="lobby-top">
+      <div class="lobby-top-left">
+      <div class="lobby-user">
+        <div class="lu-avatar" id="lobby-avatar">EL</div>
+        <div class="lu-meta">
+          <div class="lu-name" id="lobby-username">玩家</div>
+          <div class="lu-sub">等级 <b id="lobby-level">1</b> · <span id="lobby-storage">本地存档</span></div>
+        </div>
+      </div>
+
+      <!-- v0.12.29 社交入口：好友列表 / 添加 / 请求（红点为待处理请求数） -->
+      <button class="lobby-social" id="lobby-friends-btn" type="button" aria-label="好友与社交">
+        <span class="ls-ico">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="9" cy="8" r="3.2"/>
+            <circle cx="17" cy="10" r="2.5"/>
+            <path d="M3 19.2c0-3.1 2.7-5.1 6-5.1s6 2 6 5.1"/>
+            <path d="M14.6 14.5c2.8.2 4.9 1.9 4.9 4.4"/>
+          </svg>
+        </span>
+        <span class="ls-txt"><b>好友</b><small>社交 · 请求</small></span>
+        <i class="ls-badge hidden" id="lobby-friends-badge">0</i>
+      </button>
+      </div>
+      <!-- 右上：更新公告 + 金币 -->
+      <div class="lobby-top-right">
+        <button class="lobby-patch-btn" id="lobby-patch-btn" type="button">
+          <span class="lpb-dot"></span>更新公告 <i data-patch-version>v2.1.2</i>
+        </button>
+        <div class="lobby-wallet">
+          <span class="coin-glyph"></span>
+          <b id="lobby-coins">0</b>
+          <span class="wallet-label">金币</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 中央：3D 重做特勤干员展示台 + 品牌 + 战绩 -->
+    <div class="lobby-center">
+      <div class="lobby-wordmark">ELTS <span>ARENA</span></div>
+      <!-- v2.1.4 组队槽位：自己 + 好友（点加号弹好友列表发邀请） -->
+      <div class="lobby-party" id="lobby-party">
+        <div class="party-slot filled me" id="party-slot-me">
+          <div class="ps-avatar" id="party-me-avatar">EL</div>
+          <div class="ps-meta"><b id="party-me-name">玩家</b><small>队长</small></div>
+        </div>
+        <div class="party-slot empty" id="party-add-slot" role="button" tabindex="0">
+          <span class="ps-plus">＋</span>
+          <div class="ps-meta"><b>邀请好友</b><small>组队开黑</small></div>
+        </div>
+        <div class="party-pop hidden" id="party-pop">
+          <div class="pp-head">邀请好友组队<small>点击发送邀请</small></div>
+          <div class="pp-list" id="party-pop-list"><div class="pp-empty">加载中…</div></div>
+        </div>
+      </div>
+      <div class="lobby-record">
+        <span>击杀 <b id="lobby-kills">0</b></span>
+        <span>阵亡 <b id="lobby-deaths">0</b></span>
+        <span>爆头 <b id="lobby-headshots">0</b></span>
+      </div>
+    </div>
+
+    <!-- 左中：商城（用户名与背包之间） -->
+    <button class="lobby-tile tile-shop" id="lobby-shop-btn" type="button">
+      <span class="tile-ico"><svg viewBox="0 0 24 24"><path d="M4 8h16l-1.6 12H5.6L4 8z"/><path d="M9 8V6.2A3 3 0 0 1 15 6.2V8"/></svg></span>
+      <span class="tile-txt"><b>商城</b><small>武器 · 皮肤 · 击杀反馈</small></span>
+    </button>
+
+    <!-- 背包上方：枪匠（大按钮） -->
+    <button class="lobby-tile tile-gunsmith" data-lobby-panel="gunsmith" type="button">
+      <span class="tile-ico"><svg viewBox="0 0 24 24"><path d="m21.4 5.2-3 3-2.6-2.6 3-3a4.6 4.6 0 0 0-6 5.7L3.5 17.6a2.1 2.1 0 1 0 2.9 2.9l9.3-9.3a4.6 4.6 0 0 0 5.7-6z"/></svg></span>
+      <span class="tile-txt"><b>枪匠</b><small>配件 · 迷彩 · 3D 预览</small></span>
+    </button>
+
+    <!-- 左下：背包 -->
+    <button class="lobby-tile tile-bag" id="lobby-bag-btn" type="button">
+      <span class="tile-ico"><svg viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="14" rx="2.5"/><path d="M9 7V5.2A3 3 0 0 1 15 5.2V7"/><path d="M4 13h16"/></svg></span>
+      <span class="tile-txt"><b>背包</b><small>武器 · 手枪 · 刀</small></span>
+    </button>
+
+    <!-- 背包旁：设置 -->
+    <button class="lobby-tile tile-set" id="lobby-settings-btn" type="button">
+      <span class="tile-ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.2 5.2l2.1 2.1M16.7 16.7l2.1 2.1M18.8 5.2l-2.1 2.1M7.3 16.7l-2.1 2.1"/></svg></span>
+      <span class="tile-txt"><b>设置</b><small>键位 · 准星 · 视角</small></span>
+    </button>
+
+    <!-- 右下：训练场 / 闯关 + 预留功能 -->
+    <div class="lobby-play">
+      <div class="lp-title"><i></i>选择模式<i></i></div>
+      <button class="lp-mapswitch" id="lobby-mapswitch" type="button" title="点击切换到地图池里的下一张">
+        <span class="lpm-ico">▦</span>
+        <span class="lpm-txt"><small>下一局地图</small><b id="lobby-map-name">—</b></span>
+        <span class="lpm-swap">切换 ⇄</span>
+      </button>
+      <div class="lp-startrow">
+        <button class="mode-pick" id="lobby-mode-btn" type="button">
+          <span class="mp-ico">◎</span>
+          <span class="mp-txt"><small>游戏模式</small><b id="lobby-mode-name">训练场</b></span>
+          <span class="mp-arrow">▾</span>
+        </button>
+        <div class="mode-menu hidden" id="lobby-mode-menu">
+          <button data-mode="training" type="button"><b>训练场</b><small>PVE 波次 · 立即可玩</small></button>
+          <button data-mode="campaign" type="button"><b>闯关</b><small>机器人波次 · 可玩</small></button>
+          <button data-mode="hotspot" type="button"><b>热点战</b><small>COD 轮换占点 · 150 分</small></button>
+          <button data-mode="tdm" type="button"><b>团队死斗</b><small>5v5 · 人机队友</small></button>
+          <button data-mode="duel" type="button"><b>单挑 1v1</b><small>真人对战 · 房间码邀请</small></button>
+        </div>
+      </div>
+      <button class="start-btn" id="lobby-start-btn" type="button">开始训练场</button>
+      <div class="lp-extras">
+        <button data-lobby-panel="maps" type="button" class="new">地图池 <i>NEW</i></button>
+        <button data-lobby-panel="modes" type="button">模式</button>
+        <button data-lobby-panel="weapons" type="button">选择武器</button>
+        <button data-lobby-panel="ai" type="button">AI 难度</button>
+        <button data-lobby-panel="lan" type="button" class="soon">局域网联机 <i>预留</i></button>
+      </div>
+    </div>
+
+    <button class="lobby-logout" id="lobby-logout-btn" type="button">退出登录</button>
+  </section>
+
+  <!-- ================= v2.1.2 单挑 1v1 房间面板 ================= -->
+  <div id="duel-overlay" class="hidden">
+    <div class="duel-card">
+      <h2>单挑 1v1 · 真人对战</h2>
+      <div class="duel-net" id="duel-net-status">正在连接对战服务器…</div>
+
+      <div id="duel-home-view">
+        <button class="btn btn-primary btn-block" id="duel-create-btn" type="button">创建房间</button>
+        <button class="btn btn-ghost btn-block" id="duel-invite-btn" type="button">邀请好友</button>
+        <div id="duel-invite-view" class="hidden">
+          <div class="duel-invite-title">选择一位好友（复制房间码发送）</div>
+          <div id="duel-invite-list" class="duel-invite-list"></div>
+        </div>
+        <div class="duel-divider">或输入 6 位房间码加入</div>
+        <div class="duel-join-row">
+          <input id="duel-code-input" type="text" maxlength="6" placeholder="房间码" autocomplete="off" spellcheck="false" />
+          <button class="btn btn-ghost" id="duel-join-btn" type="button">加入</button>
+        </div>
+      </div>
+
+      <div id="duel-room-view" class="hidden">
+        <div class="duel-code-label">把房间码发给好友</div>
+        <div class="duel-code" id="duel-code-show">——</div>
+        <button class="btn btn-ghost btn-block" id="duel-copy-btn" type="button">复制房间码</button>
+        <div class="duel-waiting" id="duel-waiting"><i></i>等待对手加入…</div>
+      </div>
+
+      <div class="duel-msg" id="duel-msg"></div>
+      <button class="btn btn-ghost btn-block duel-back" id="duel-back-btn" type="button">返回大厅</button>
+    </div>
+  </div>
+
+  <!-- ================= v2.1.4 单挑准备大厅（双方队伍 + 准备） ================= -->
+  <div id="duel-ready" class="hidden">
+    <div class="dr-card">
+      <h2>单挑 1v1 · 准备大厅</h2>
+      <div class="dr-code-row">房间码 <b id="dr-code">——</b>
+        <button id="dr-copy-btn" type="button">复制</button>
+      </div>
+      <div class="dr-team blue">
+        <div class="dr-team-title">我方 · <i class="dr-camp blue">蓝方</i><span id="dr-blue-count">1 人</span></div>
+        <div class="dr-slot me">
+          <div class="dr-avatar" id="dr-me-avatar">EL</div>
+          <div class="dr-meta"><b id="dr-me-name">玩家</b><small>队长</small></div>
+          <span class="dr-state" id="dr-me-state">未准备</span>
+        </div>
+      </div>
+      <div class="dr-team red">
+        <div class="dr-team-title">敌方 · <i class="dr-camp red">红方</i><span id="dr-red-count">0 人</span></div>
+        <div id="dr-red-area">
+          <div class="dr-slot empty"><span class="dr-wait"><i></i>等待对手加入…</span></div>
+        </div>
+      </div>
+      <div class="dr-actions">
+        <button class="btn btn-primary" id="dr-ready-btn" type="button">准备</button>
+        <button class="btn btn-ghost" id="dr-leave-btn" type="button">离开房间</button>
+      </div>
+      <div class="dr-countdown hidden" id="dr-countdown">3</div>
+    </div>
+  </div>
+
+  <!-- 大厅功能面板：背包 / 商城 / 枪匠 / 武器 / 皮肤 / AI 难度 / 联机 -->
+  <div id="lobby-panel" class="lobby-panel hidden">
+    <div class="lp-sheet">
+      <div class="lp-head">
+        <h2 id="lobby-panel-title">面板</h2>
+        <button class="lp-close" id="lobby-panel-close" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="lp-body" id="lobby-panel-body"></div>
+    </div>
+  </div>
+
+  <!-- ================= 版本公告（登录后、进入大厅前弹出） ================= -->
+  <!-- 内容由 js/ui/PatchNotes.js 渲染：本次更新 / 已上线内容 / 后续计划 -->
+  <div id="patch-overlay" class="patch-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="patch-title"></div>
+
+  <!-- ================= PAUSE / SETTINGS ================= -->
+  <div id="pause-overlay" class="overlay hidden">
+    <div class="sheet">
+      <div class="sheet-head">
+        <div>
+          <h2>已暂停</h2>
+          <div class="sub" id="pause-sub">PAUSED · 训练场</div>
+        </div>
+        <button class="btn btn-ghost" id="resume-top">继续</button>
+      </div>
+
+      <div class="sheet-body">
+        <div class="row">
+          <div class="row-label">
+            <b>设备类型</b>
+            <small id="device-desc">电脑端显示键鼠提示 · 移动端激活虚拟摇杆与触控按钮（跟随云存档）</small>
+          </div>
+          <div class="seg" id="device-seg">
+            <button type="button" data-dev="pc">电脑端</button>
+            <button type="button" data-dev="touch">移动端/平板</button>
+            <button type="button" data-dev="auto">跟随设备</button>
+          </div>
+        </div>
+
+        <div class="row" id="touch-custom-row">
+          <div class="row-label">
+            <b>触控按键布局</b>
+            <small>拖动摆放 · 点选按键调大小与透明度 · 冲突红字警告 · 云同步</small>
+          </div>
+          <button class="btn btn-ghost" id="tc-customize-btn">自定义触控按键</button>
+        </div>
+
+        <div class="row">
+          <div class="row-label">
+            <b>视角控制模式</b>
+            <small id="viewmode-desc">锁定光标，鼠标移动直接转视角（电脑推荐）</small>
+          </div>
+          <div class="seg" id="viewmode-seg">
+            <button type="button" data-vm="lock">锁定</button>
+            <button type="button" data-vm="drag">拖拽</button>
+            <button type="button" data-vm="hover">悬停</button>
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="row-label">
+            <b>鼠标灵敏度</b>
+            <small>同时影响普通视角与未来开镜倍率</small>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px">
+            <input type="range" id="sens-slider" min="0.2" max="3" step="0.05" value="1" />
+            <span class="range-val" id="sens-val">1.00</span>
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="row-label">
+            <b>Y 轴反转</b>
+            <small>部分玩家习惯推鼠标向下看天</small>
+          </div>
+          <button class="btn btn-ghost" id="invert-btn">关闭</button>
+        </div>
+
+        <!-- v0.12.30 移动端划屏灵敏度：与鼠标灵敏度叠乘，只对触控设备生效 -->
+        <div class="row" id="touch-sens-row">
+          <div class="row-label">
+            <b>触控灵敏度</b>
+            <small>平板 / 手机划屏转视角的倍率 · 与鼠标灵敏度互不影响</small>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px">
+            <input type="range" id="touch-sens-slider" min="0.3" max="2.5" step="0.05" value="1" />
+            <span class="range-val" id="touch-sens-val">1.00</span>
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="row-label">
+            <b>冲刺模式</b>
+            <small>切换模式下停下来会自动退出冲刺</small>
+          </div>
+          <select id="sprint-mode">
+            <option value="hold">按住 Shift 冲刺</option>
+            <option value="toggle">按一下切换冲刺</option>
+          </select>
+        </div>
+
+        <div class="row">
+          <div class="row-label">
+            <b>开镜模式</b>
+            <small>切换模式 = Toggle ADS，再按一下收镜</small>
+          </div>
+          <select id="ads-mode">
+            <option value="hold">按住开镜（松开收镜）</option>
+            <option value="toggle">按一下切换开镜</option>
+          </select>
+        </div>
+
+        <div class="row music-row">
+          <div class="row-label">
+            <b>背景音乐</b>
+            <small>登录 / 大厅 / 各面板 · 进入战斗自动淡出</small>
+          </div>
+          <div class="music-ctl">
+            <input type="range" id="music-slider" min="0" max="1" step="0.05" value="0.55" />
+            <span class="range-val" id="music-val">55%</span>
+            <button class="btn btn-ghost" id="music-mute">开启</button>
+          </div>
+        </div>
+        <div class="row music-row">
+          <div class="row-label">
+            <b>击杀音效音量 (Kill Sound)</b>
+            <small>独立调节击杀/爆头穿透音效 · 不影响音乐与枪声</small>
+          </div>
+          <div class="music-ctl">
+            <input type="range" id="kill-vol-slider" min="0" max="1.5" step="0.05" value="1.0" />
+            <span class="range-val" id="kill-vol-val">100%</span>
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="row-label">
+            <b>电影级渲染管线 (HDR / Bloom / ACES)</b>
+            <small>真实高光扩散 · 深度接触阴影 · 色彩分级 · FXAA</small>
+          </div>
+          <button class="btn btn-ghost" id="postfx-btn">开启</button>
+        </div>
+
+        <div class="row">
+          <div class="row-label">
+            <b>视觉质量</b>
+            <small>同时调整 HDR 后期、微粒数量、武器特效与实时阴影分辨率</small>
+          </div>
+          <select id="visual-quality" class="quality-select">
+            <option value="cinematic">电影级 · 4096 阴影 / 全特效</option>
+            <option value="high">高 · 2048 阴影 / 完整 HDR</option>
+            <option value="balanced">均衡 · 轻量后期</option>
+            <option value="performance">性能 · 优先帧率</option>
+          </select>
+        </div>
+
+        <div class="bind-group-title">键位设置 · 点键帽改键（Esc 取消）· 右键键帽删除</div>
+        <div id="bind-list"></div>
+        <div class="bind-actions">
+          <button class="btn btn-ghost" id="bind-reset">恢复默认键位</button>
+        </div>
+
+        <div class="bind-group-title">准星设置 · 改动即时生效并自动保存</div>
+        <div class="xh-wrap">
+          <div class="xh-controls" id="xh-controls"></div>
+          <div class="xh-preview-box">
+            <canvas id="xh-preview" width="440" height="240"></canvas>
+          </div>
+        </div>
+
+        <div class="note-box">
+          <b>开发路线</b>　v0.9 团队死斗 + 五图地图池 ✅　→　v0.10 核弹小镇 ✅　→　v0.11 枪匠重构 ✅　→　
+          v0.11.3 背景音乐 ✅　→　v0.11.4 枪械涂装 ✅　→　v0.11.5 枪模重构 ✅　→　v0.11.6 检视修正 ✅　→　v0.11.7 光学瞄具 ✅　→　v0.11.8 商店与枪匠改版 ✅　→　v0.11.9 小镇打磨 ✅　→　v0.11.10 出生点直梯 ✅　→　v0.12 双端分流+重生观战+皮肤商城 ✅　→　v0.12.6 实机体检 ✅　→　v0.12.7 专属枪声+双开火键 ✅　→　v0.12.8 中心对称地图 ✅　→　v0.12.9 终极重构图谱 ✅　→　v0.12.10 设置与开镜 ✅　→　v0.12.11 钢铁轰鸣 ✅　→　v0.12.12 重生归位 ✅　→　v0.12.x 爆破模式（开发中）　→　v0.13 亚海悬城。完整公告见大厅右上「更新公告」。
+        </div>
+      </div>
+
+      <div class="sheet-foot">
+        <button class="btn btn-ghost" id="logout-btn">退出登录</button>
+        <button class="btn btn-ghost" id="back-lobby-btn">返回大厅</button>
+        <button class="btn btn-primary" id="resume-btn">继续游戏</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 键位录制全屏遮罩：录制期间接管所有点击，
+     保证鼠标键（含右键）无论指针在哪都能被录入，Esc 取消 -->
+<div id="capture-overlay" class="hidden">
+  <div class="capture-box">
+    <b id="capture-action-name">录制中…</b>
+    <small>按下任意键盘按键或鼠标键（支持 Shift/Alt 组合） · 按 Esc 取消</small>
+  </div>
+</div>
+
+<!-- 团队死斗结算面板 -->
+<div id="tdm-end-overlay" class="death-overlay hidden">
+  <div class="death-card">
+    <div class="death-title" id="tdm-end-title">比赛结束</div>
+    <div class="death-stats">
+      <div><span>蓝队</span><b id="tdm-end-blue" style="color:#6ec1ff">0</b></div>
+      <div><span>红队</span><b id="tdm-end-red" style="color:#ff7a94">0</b></div>
+      <div><span>你的击杀</span><b id="tdm-end-kills">0</b></div>
+    </div>
+    <div class="death-actions">
+      <button class="btn btn-ghost" id="tdm-end-menu-btn">返回大厅</button>
+      <button class="btn btn-primary" id="tdm-end-again-btn">再来一局</button>
+    </div>
+  </div>
+</div>
+
+<!-- 阵亡观战 + 重新部署（v0.12）：上帝视角环绕，左下换出生武器，右下大按钮部署 -->
+<div id="deploy-overlay" class="hidden">
+  <div class="deploy-top">
+    <div class="deploy-title">阵亡</div>
+    <div class="deploy-sub">
+      <span id="deploy-stats">击杀 0 · 获得 +0 币</span>
+      <span class="deploy-tip">上帝视角观战 · 移动鼠标 / 滑动屏幕可环绕战场</span>
+    </div>
+  </div>
+  <div class="deploy-slots" id="deploy-slots">
+    <button type="button" class="deploy-slot active" data-deploy-slot="primary"><b>1</b><span>主武器</span><small id="deploy-wp-primary">—</small></button>
+    <button type="button" class="deploy-slot" data-deploy-slot="secondary"><b>2</b><span>副武器</span><small id="deploy-wp-secondary">—</small></button>
+    <button type="button" class="deploy-slot" data-deploy-slot="melee"><b>3</b><span>近战</span><small id="deploy-wp-melee">—</small></button>
+  </div>
+  <div id="deploy-countdown" class="deploy-countdown" hidden>重生倒计时 3s</div>
+  <!-- v0.12.18 重新部署换枪：移动端也能换主/副/近战的具体武器 -->
+  <button id="deploy-bag-btn" type="button">🎒 换枪</button>
+  <div id="deploy-bag-panel" class="deploy-bag-panel hidden">
+    <div class="deploy-bag-head"><b>选择出生武器</b><button type="button" id="deploy-bag-close">✕</button></div>
+    <div class="deploy-bag-body" id="deploy-bag-body"></div>
+  </div>
+  <button id="deploy-btn" type="button"><b>重新部署</b><span>REDEPLOY</span></button>
+</div>
+
+<!-- 记分板：长按 Tab 打开（v0.12.5），松手关闭 -->
+<div id="scoreboard" class="hidden" aria-hidden="true">
+  <div class="sb-title">团队死斗 · 计分板</div>
+  <div class="sb-cols" id="sb-cols"></div>
+  <div class="sb-tip">松开 Tab 关闭</div>
+</div>
+
+<!-- 重生黑屏过渡：淡入淡出一秒，掩护相机从上帝视角切回第一人称 -->
+<div id="fade-layer" class="fade-layer" aria-hidden="true"></div>
+
+<script type="module" src="./js/main.js"></script>
+
+<!-- v0.12.22：第二层处理 —— 徽标是运行时注入的，CSS 万一被内联样式覆盖，
+     就直接把节点从 DOM 里拔掉。按你给的思路：找到 iframe / id、class、name、src
+     里带 netlify 的元素，remove()。 -->
+<script>
+(function () {
+  var SEL = [
+    '#netlify-badge',
+    'iframe[name="netlify-badge"]',
+    '[id^="netlify"]',
+    '[id*="netlify"]',
+    '[class*="netlify"]',
+    '[name*="netlify"]',
+    'iframe[src*="netlify"]',
+    'a[href*="netlify.com"]'
+  ].join(',');
+
+  function nuke(el) {
+    try { if (el && el.parentNode) el.parentNode.removeChild(el); } catch (e) { /* ignore */ }
+  }
+
+  /** 单个节点是否是徽标（供 MutationObserver 快速判断，避免整页重扫） */
+  function isBad(el) {
+    if (!el || el.nodeType !== 1) return false;
+    var id = el.id || '';
+    var cls = (typeof el.className === 'string' ? el.className : '') || '';
+    var name = el.getAttribute ? (el.getAttribute('name') || '') : '';
+    var src = el.getAttribute ? (el.getAttribute('src') || '') : '';
+    var tag = el.tagName || '';
+    if (/netlify/i.test(id) || /netlify/i.test(cls) || /netlify/i.test(name)) return true;
+    if (tag === 'IFRAME' && /netlify/i.test(src)) return true;
+    if (tag === 'A' && /netlify\.com/i.test(el.getAttribute('href') || '')) return true;
+    return false;
+  }
+
+  /** 全量扫一遍（只在启动和少数时间点调用，成本可忽略） */
+  function sweep() {
+    var list;
+    try { list = document.querySelectorAll(SEL); } catch (e) { list = []; }
+    for (var i = 0; i < list.length; i++) nuke(list[i]);
+    // 兜底：src 里带 netlify 的 iframe（有的版本不带 id/name）
+    var frames = document.getElementsByTagName('iframe');
+    for (var j = frames.length - 1; j >= 0; j--) {
+      var f = frames[j];
+      if (/netlify/i.test(f.getAttribute('src') || '') || /netlify/i.test(f.name || '')) nuke(f);
+    }
+  }
+
+  sweep();
+  document.addEventListener('DOMContentLoaded', sweep);
+  window.addEventListener('load', sweep);
+
+  // 异步注入：盯住整个文档，新增节点里出现徽标立刻删除（不重扫整页）
+  if (window.MutationObserver) {
+    new MutationObserver(function (muts) {
+      for (var i = 0; i < muts.length; i++) {
+        var added = muts[i].addedNodes;
+        for (var k = 0; k < added.length; k++) {
+          var n = added[k];
+          if (isBad(n)) { nuke(n); continue; }
+          if (n.nodeType === 1 && n.querySelectorAll) {
+            var inner = n.querySelectorAll(SEL);
+            for (var m = 0; m < inner.length; m++) nuke(inner[m]);
+          }
+        }
+      }
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  }
+
+  // 再兜一层：前 20 秒每 400ms 扫一次，覆盖"网络慢、加载完才注入"的情况
+  var ticks = 0;
+  var timer = setInterval(function () { sweep(); if (++ticks > 50) clearInterval(timer); }, 400);
+})();
+</script>
+
+<script id="netlify-badge-killer-js">
+(function () {
+  function nukeNetlify() {
+    const sels = [
+      '#netlify-badge', 'iframe[name="netlify-badge"]', 'iframe[src*="netlify"]',
+      'a[href*="app.netlify.com"]', 'a[href*="netlify.com"]',
+      '[id*="netlify"]', '[class*="netlify"]'
+    ];
+    for (const s of sels) {
+      document.querySelectorAll(s).forEach((el) => {
+        if (el.id === 'netlify-badge-killer-css' || el.id === 'netlify-badge-killer-js') return;
+        el.style.setProperty('display', 'none', 'important');
+        el.style.setProperty('visibility', 'hidden', 'important');
+        el.style.setProperty('opacity', '0', 'important');
+        el.style.setProperty('pointer-events', 'none', 'important');
+        try { el.remove(); } catch {}
+      });
+    }
+    // 兜底扫除挂在 body 末尾的右下角固定悬浮角标 iframe/div
+    for (const el of Array.from(document.body.children)) {
+      if (el.id === 'app' || el.tagName === 'SCRIPT' || el.tagName === 'STYLE') continue;
+      const st = getComputedStyle(el);
+      if (st.position === 'fixed' && (el.innerHTML.toLowerCase().includes('netlify') || el.shadowRoot)) {
+        el.style.setProperty('display', 'none', 'important');
+        try { el.remove(); } catch {}
+      }
+    }
+  }
+  nukeNetlify();
+  new MutationObserver(nukeNetlify).observe(document.documentElement, { childList: true, subtree: true });
+  setInterval(nukeNetlify, 1500);
+})();
+</script>
+
+</body>
+</html>
