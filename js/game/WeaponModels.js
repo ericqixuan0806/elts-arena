@@ -22,28 +22,30 @@ function buildMaterials(c = {}) {
   const paint = (part) => (map && (isSpecial || !camo.parts || camo.parts.includes(part)) ? map : null);
 
   const mk = (color, part, opts = {}) => {
-    const m = new THREE.MeshStandardMaterial({
+    const m = new THREE.MeshPhysicalMaterial({
       color: color ?? 0x444c56,
-      roughness: opts.roughness ?? mp.roughness ?? 0.34,
-      metalness: opts.metalness ?? mp.metalness ?? 0.58,
+      roughness: opts.roughness ?? mp.roughness ?? 0.30,
+      metalness: opts.metalness ?? mp.metalness ?? 0.64,
+      clearcoat: opts.clearcoat ?? (isSpecial ? 0.45 : 0.22),
+      clearcoatRoughness: opts.clearcoatRoughness ?? 0.24,
       flatShading: false,
     });
     const tex = part ? paint(part) : null;
     if (tex) {
       m.map = tex;
       m.bumpMap = tex;
-      m.bumpScale = isSpecial ? 0.0045 : 0.0028;
+      m.bumpScale = isSpecial ? 0.005 : 0.0032;
     } else {
-      // 无迷彩零件也有独立的拉丝与粗糙度微表面，避免“塑料纯色枪”。
+      // 无迷彩零件使用高精度切线空间法线与粗糙度微表面，呈现真实机械加工质感
       const micro = surfaceTextures('metal');
-      m.bumpMap = micro.bumpMap;
-      m.bumpScale = 0.006;
+      m.normalMap = micro.normalMap;
+      m.normalScale = new THREE.Vector2(0.28, 0.28);
       m.roughnessMap = micro.roughnessMap;
     }
-    m.envMapIntensity = isSpecial ? 1.15 : 0.82;
+    m.envMapIntensity = isSpecial ? 1.45 : 1.18;
     if (opts.emissive !== undefined) {
       m.emissive = new THREE.Color(opts.emissive);
-      m.emissiveIntensity = opts.emissiveIntensity ?? 0.35;
+      m.emissiveIntensity = opts.emissiveIntensity ?? 0.38;
     }
     return m;
   };

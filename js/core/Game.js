@@ -124,7 +124,7 @@ export class Game {
     this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.05, 320);
     this.camera.rotation.order = 'YXZ';
 
-    this.world = new World(this.scene);
+    this.world = new World(this.scene, 'nuketown', this.renderer);
     this.player = new Player(this.camera, this.world, this.input);
 
     // ---------------- Stage 2：战斗层 ----------------
@@ -1403,6 +1403,12 @@ export class Game {
     }
 
     this.world?.update?.(dt, this.camera);
+    if (this.weapon?.scene && this.scene.environment && this.weapon.scene.environment !== this.scene.environment) {
+      this.weapon.scene.environment = this.scene.environment;
+    }
+    if (this.world?.sun) {
+      this.cinematic.setSun?.(this.world.sun.position, this.world.sun.color);
+    }
     this.crosshair.update(dt);
     this.crosshair.render();
 

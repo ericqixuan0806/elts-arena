@@ -233,18 +233,18 @@ export class Effects {
     g.position.copy(position);
     g.quaternion.setFromUnitVectors(FORWARD, dir);
     const s = (0.8 + Math.random() * 0.35) * scale;
-    g.userData.star.scale.set(s * 0.78, s * 0.78, 1);
+    g.userData.star.scale.set(s * 0.85, s * 0.85, 1);
     g.userData.star.rotation.z = Math.random() * Math.PI;
-    g.userData.star.material.color.setHex(color).multiplyScalar(2.7);
+    g.userData.star.material.color.setHex(color).multiplyScalar(3.4);
     g.userData.star.material.opacity = 1;
-    g.userData.core.scale.set(s * 0.62, s * 0.62, 1);
-    g.userData.core.material.color.setHex(0xfff3d0).multiplyScalar(2.2);
+    g.userData.core.scale.set(s * 0.7, s * 0.7, 1);
+    g.userData.core.material.color.setHex(0xfff7dc).multiplyScalar(3.2);
     g.userData.core.material.opacity = 1;
     g.userData.light.color.setHex(color);
-    g.userData.light.intensity = 30 * scale;
-    g.userData.light.distance = 4.5 + scale * 2;
-    const flashLife = this.quality === 'cinematic' ? 0.078 : this.quality === 'performance' ? 0.052 : 0.068;
-    g.__life = flashLife; g.__maxLife = flashLife; g.__flash = 30 * scale;
+    g.userData.light.intensity = 38 * scale;
+    g.userData.light.distance = 5.2 + scale * 2.2;
+    const flashLife = this.quality === 'cinematic' ? 0.082 : this.quality === 'performance' ? 0.052 : 0.070;
+    g.__life = flashLife; g.__maxLife = flashLife; g.__flash = 38 * scale;
 
     const count = this.quality === 'cinematic' ? 2 : 1;
     for (let i = 0; i < count; i++) {
@@ -266,8 +266,8 @@ export class Effects {
     mesh.userData.streak = Math.min(2.8, Math.max(0.65, len * 0.16));
     mesh.quaternion.setFromUnitVectors(UP, dir);
     mesh.position.copy(from);
-    mesh.scale.set(1, 1, 0.01);
-    mesh.material.color.setHex(0xffe2a1).multiplyScalar(2.1);
+    mesh.scale.set(1.15, 1.15, 0.01);
+    mesh.material.color.setHex(0xfff0c2).multiplyScalar(3.1);
     mesh.__life = len / 235 + 0.05; mesh.__maxLife = mesh.__life;
   }
 
@@ -277,7 +277,7 @@ export class Effects {
     for (let i = 0; i < total; i++) {
       const mesh = this.sparkPool.acquire(); if (!mesh) break;
       mesh.position.set(point.x, point.y, point.z);
-      mesh.material.color.setHex(color).multiplyScalar(1.65);
+      mesh.material.color.setHex(color).multiplyScalar(2.6);
       mesh.material.opacity = 1;
       const spread = 0.85;
       const vx = normal.x + (Math.random() - 0.5) * 2 * spread;

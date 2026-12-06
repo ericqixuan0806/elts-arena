@@ -89,8 +89,9 @@ export const MAP_THEMES = {
 };
 
 export class World {
-  constructor(scene, mapId = 'nuketown') {
+  constructor(scene, mapId = 'nuketown', renderer = null) {
     this.scene = scene;
+    this.renderer = renderer;
     this.colliders = [];
     this.meshes = [];
     this.spawn = new THREE.Vector3(0, 0.05, 20);
@@ -141,15 +142,16 @@ export class World {
     const key = `${color}|${kind}|${opts.transparent || 0}|${opts.opacity || 1}|${opts.emissive || 0}|${opts.emissiveIntensity || 1}`;
     if (this._materials.has(key)) return this._materials.get(key);
     const textures = surfaceTextures(kind);
+    const nScale = kind === 'metal' ? 0.55 : kind === 'wood' ? 0.72 : kind === 'ground' ? 0.95 : 0.78;
     const mat = new THREE.MeshStandardMaterial({
       color,
       map: textures.map,
-      bumpMap: textures.bumpMap,
-      bumpScale: kind === 'metal' ? 0.024 : kind === 'wood' ? 0.038 : kind === 'ground' ? 0.075 : 0.052,
+      normalMap: textures.normalMap,
+      normalScale: new THREE.Vector2(nScale, nScale),
       roughnessMap: textures.roughnessMap,
-      roughness: kind === 'metal' ? 0.42 : kind === 'wood' ? 0.74 : 0.86,
-      metalness: kind === 'metal' ? 0.68 : kind === 'wood' ? 0.02 : 0.04,
-      envMapIntensity: kind === 'metal' ? 0.92 : 0.34,
+      roughness: kind === 'metal' ? 0.36 : kind === 'wood' ? 0.72 : 0.84,
+      metalness: kind === 'metal' ? 0.74 : kind === 'wood' ? 0.02 : 0.04,
+      envMapIntensity: kind === 'metal' ? 1.28 : kind === 'wood' ? 0.42 : 0.45,
       flatShading: false,
       transparent: Boolean(opts.transparent),
       opacity: opts.opacity ?? 1,
