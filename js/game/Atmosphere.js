@@ -88,8 +88,6 @@ const SKY_FRAGMENT = /* glsl */`
     col += uHorizon * horizonGlow * 0.22;
 
     gl_FragColor = vec4(col, 1.0);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
   }
 `;
 
@@ -124,8 +122,50 @@ const DUST_FRAGMENT = /* glsl */`
     float a = smoothstep(0.5, 0.04, r) * 0.28 * vFade * vTwinkle;
     if (a < 0.004) discard;
     gl_FragColor = vec4(uColor * (1.0 + (1.0 - r * 2.0) * 0.6), a);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
+  }
+`;
+
+const RAIN_VERTEX = /* glsl */`
+  attribute vec3 aOffset;
+  attribute float aSpeed;
+  uniform float uTime;
+  varying float vAlpha;
+  varying vec2 vUv;
+
+  void main() {
+    vUv = uv;
+    vec3 box = vec3(34.0, 18.0, 34.0);
+    vec3 wind = vec3(1.6, -24.0 * aSpeed, 0.8);
+    vec3 rel = mod(aOffset + wind * uTime - cameraPosition + box * 0.5, box) - box * 0.5;
+    vec3 center = cameraPosition + rel;
+
+    // 限制最低高度在地面之上
+    float groundFade = smoothstep(-0.5, 1.2, center.y);
+    float dist = length(rel.xz);
+    float distFade = 1.0 - smoothstep(10.0, 17.0, dist);
+    vAlpha = groundFade * distFade * 0.36;
+
+    // 水平圆柱面朝向相机并沿风向倾斜（7°~10°）
+    vec3 toCam = normalize(vec3(cameraPosition.x - center.x, 0.0, cameraPosition.z - center.z) + vec3(0.0001));
+    vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), toCam));
+    vec3 upDir = normalize(vec3(-0.14, 1.0, -0.06));
+
+    vec3 worldPos = center + right * (position.x * 0.006) + upDir * (position.y * 1.32);
+    gl_Position = projectionMatrix * viewMatrix * vec4(worldPos, 1.0);
+  }
+`;
+
+const RAIN_FRAGMENT = /* glsl */`
+  precision mediump float;
+  uniform vec3 uColor;
+  varying float vAlpha;
+  varying vec2 vUv;
+  void main() {
+    float edgeX = 1.0 - abs(vUv.x - 0.5) * 2.0;
+    float edgeY = smoothstep(0.0, 0.25, vUv.y) * smoothstep(1.0, 0.65, vUv.y);
+    float a = edgeX * edgeY * vAlpha * 0.42;
+    if (a < 0.003) discard;
+    gl_FragColor = vec4(uColor, a);
   }
 `;
 
@@ -135,6 +175,8 @@ export class Atmosphere {
     this.time = 0;
     this.quality = 'high';
     this.skyline = null;
+    this.rain = null;
+    this.rainMaterial = null;
   }
 
   build(theme) {
@@ -175,6 +217,11 @@ export class Atmosphere {
     // 远景 3D 战场天际线剪影环（InstancedMesh 零性能压力，消除边界虚空感）
     this._buildSkyline(theme);
 
+    // GPU 倾斜雨丝系统（仅在雨天地图启用，如 shipment）
+    if (world.mapId === 'shipment') {
+      this._buildRain(theme);
+    }
+
     // 空气悬浮光尘粒子
     const count = 280;
     const positions = new Float32Array(count * 3);
@@ -214,16 +261,105 @@ export class Atmosphere {
     this.setQuality(this.quality);
   }
 
+  _buildRain(theme) {
+    const world = this.world;
+    const maxCount = 1600;
+    const base = new THREE.PlaneGeometry(1, 1);
+    const geo = new THREE.InstancedBufferGeometry();
+    geo.index = base.index;
+    geo.attributes.position = base.attributes.position;
+    geo.attributes.uv = base.attributes.uv;
+
+    const offsets = new Float32Array(maxCount * 3);
+    const speeds = new Float32Array(maxCount);
+    let seed = 7331;
+    const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+    for (let i = 0; i < maxCount; i++) {
+      offsets[i * 3] = (rnd() - 0.5) * 34;
+      offsets[i * 3 + 1] = rnd() * 18;
+      offsets[i * 3 + 2] = (rnd() - 0.5) * 34;
+      speeds[i] = 0.82 + rnd() * 0.38;
+    }
+    geo.setAttribute('aOffset', new THREE.InstancedBufferAttribute(offsets, 3));
+    geo.setAttribute('aSpeed', new THREE.InstancedBufferAttribute(speeds, 1));
+    geo.instanceCount = maxCount;
+
+    this.rainMaterial = new THREE.ShaderMaterial({
+      vertexShader: RAIN_VERTEX,
+      fragmentShader: RAIN_FRAGMENT,
+      uniforms: {
+        uTime: { value: this.time },
+        uColor: { value: new THREE.Color(theme.sun || 0xd6e6ff).lerp(new THREE.Color(0xffffff), 0.35) },
+      },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      fog: false,
+      toneMapped: true,
+    });
+    this.rain = new THREE.Mesh(geo, this.rainMaterial);
+    this.rain.frustumCulled = false;
+    this.rain.renderOrder = 4;
+    world.root.add(this.rain);
+    world.meshes.push(this.rain);
+  }
+
   _buildSkyline(theme) {
     const world = this.world;
     const count = 88;
     const boxGeo = new THREE.BoxGeometry(1, 1, 1);
-    const baseCol = new THREE.Color(theme.fog).lerp(new THREE.Color(theme.wall || 0x444c56), 0.38);
-    const mat = new THREE.MeshStandardMaterial({
-      color: baseCol,
-      roughness: 0.92,
-      metalness: 0.08,
-      fog: true,
+    const isNightPort = world.mapId === 'shipment';
+    const baseCol = isNightPort
+      ? new THREE.Color(0x060b12)
+      : new THREE.Color(theme.fog).lerp(new THREE.Color(theme.wall || 0x444c56), 0.35);
+    const fogCol = new THREE.Color(isNightPort ? 0x091018 : theme.fog);
+
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uBaseColor: { value: baseCol },
+        uFogColor: { value: fogCol },
+        uNight: { value: isNightPort ? 1.0 : 0.0 },
+      },
+      vertexShader: /* glsl */`
+        varying vec3 vWp;
+        varying float vLocalY;
+        varying float vDist;
+        void main() {
+          vLocalY = position.y;
+          vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+          vWp = wp.xyz;
+          vec4 mv = viewMatrix * wp;
+          vDist = -mv.z;
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: /* glsl */`
+        precision mediump float;
+        uniform vec3 uBaseColor;
+        uniform vec3 uFogColor;
+        uniform float uNight;
+        varying vec3 vWp;
+        varying float vLocalY;
+        varying float vDist;
+        float skyHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        void main() {
+          vec3 col = mix(uBaseColor, uFogColor, 0.55);
+          if (uNight > 0.5) {
+            vec2 winCell = floor(vec2((vWp.x + vWp.z) * 0.45, vWp.y * 0.55));
+            float winOn = step(0.92, skyHash(winCell)) * step(vLocalY, 0.44);
+            vec3 winCol = mix(vec3(1.0, 0.58, 0.22), vec3(0.35, 0.72, 1.0), step(0.5, skyHash(winCell + 7.1)));
+            float beacon = step(0.48, vLocalY) * step(0.84, skyHash(floor(vWp.xz * 0.18)));
+            col += winCol * winOn * 0.35 + vec3(1.0, 0.12, 0.08) * beacon * 1.4;
+          }
+          // 底部融入地平线雾气，顶部保留清晰暗影轮廓
+          float hFade = smoothstep(-2.0, 14.0, vWp.y);
+          col = mix(uFogColor, col, 0.35 + 0.65 * hFade);
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+      fog: false,
+      toneMapped: false,
     });
     const inst = new THREE.InstancedMesh(boxGeo, mat, count);
     inst.castShadow = false;
@@ -262,12 +398,18 @@ export class Atmosphere {
     if (this.skyline) {
       this.skyline.visible = quality !== 'performance';
     }
+    if (this.rain) {
+      const rCount = quality === 'cinematic' ? 1600 : quality === 'high' ? 1050 : quality === 'balanced' ? 480 : 0;
+      this.rain.geometry.instanceCount = rCount;
+      this.rain.visible = rCount > 0;
+    }
   }
 
   update(dt, camera) {
     this.time += Math.min(dt, 0.05);
     if (this.skyMaterial) this.skyMaterial.uniforms.uTime.value = this.time;
     if (this.dustMaterial) this.dustMaterial.uniforms.uTime.value = this.time;
+    if (this.rainMaterial) this.rainMaterial.uniforms.uTime.value = this.time;
     if (this.sky && camera) this.sky.position.copy(camera.position);
   }
 
@@ -284,6 +426,10 @@ export class Atmosphere {
       this.skyline.geometry.dispose();
       this.skyline.material.dispose();
     }
-    this.sky = this.dust = this.skyline = this.skyMaterial = this.dustMaterial = null;
+    if (this.rain) {
+      this.rain.geometry.dispose();
+      this.rain.material.dispose();
+    }
+    this.sky = this.dust = this.skyline = this.rain = this.skyMaterial = this.dustMaterial = this.rainMaterial = null;
   }
 }

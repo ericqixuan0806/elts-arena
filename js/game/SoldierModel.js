@@ -10,6 +10,27 @@
  *   · 头部与身体受击判定边界清晰，并保留独立材质实例以支持受击红闪
  */
 import * as THREE from 'three';
+import { surfaceTextures } from './VisualAssets.js';
+
+function applySoldierDetail(mat, rimHex, kind = 'concrete', strength = 0.36) {
+  const tex = surfaceTextures(kind);
+  mat.normalMap = tex.normalMap;
+  mat.normalScale = new THREE.Vector2(0.32, 0.32);
+  mat.roughnessMap = tex.roughnessMap;
+  const rimCol = new THREE.Color(rimHex);
+  mat.customProgramCacheKey = () => `elts_soldier_rim_${rimHex}_${strength}`;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uRimColor = { value: rimCol };
+    shader.uniforms.uRimStrength = { value: strength };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uRimColor;\nuniform float uRimStrength;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float eltsRim = pow(1.0 - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0), 3.2);
+        totalEmissiveRadiance += uRimColor * eltsRim * uRimStrength;
+      `);
+  };
+  return mat;
+}
 
 const TEAM_PALETTES = {
   red: {
@@ -54,19 +75,19 @@ export function buildTacticalSoldier({ team = 'red', name = '', isPvE = false } 
   const pal = isPvE ? TEAM_PALETTES.pve : (TEAM_PALETTES[team] || TEAM_PALETTES.red);
   const group = new THREE.Group();
 
-  // 独立材质实例：支持单兵受击红闪而不串色
-  const bodyMat = new THREE.MeshStandardMaterial({
+  // 独立材质实例：支持单兵受击红闪而不串色，并注入微表面法线与 Fresnel 轮廓光
+  const bodyMat = applySoldierDetail(new THREE.MeshStandardMaterial({
     color: pal.uniform, roughness: 0.72, metalness: 0.12,
-  });
-  const vestMat = new THREE.MeshStandardMaterial({
+  }), pal.accent, 'concrete', 0.34);
+  const vestMat = applySoldierDetail(new THREE.MeshStandardMaterial({
     color: pal.vest, roughness: 0.62, metalness: 0.25,
-  });
-  const armorMat = new THREE.MeshStandardMaterial({
-    color: pal.armor, roughness: 0.48, metalness: 0.42,
-  });
-  const helmMat = new THREE.MeshStandardMaterial({
-    color: pal.helmet, roughness: 0.45, metalness: 0.35,
-  });
+  }), pal.accent, 'concrete', 0.30);
+  const armorMat = applySoldierDetail(new THREE.MeshStandardMaterial({
+    color: pal.armor, roughness: 0.44, metalness: 0.48,
+  }), pal.accent, 'metal', 0.38);
+  const helmMat = applySoldierDetail(new THREE.MeshStandardMaterial({
+    color: pal.helmet, roughness: 0.42, metalness: 0.38,
+  }), pal.accent, 'metal', 0.42);
   const headMat = new THREE.MeshStandardMaterial({
     color: pal.skin, roughness: 0.75, metalness: 0.05,
   });

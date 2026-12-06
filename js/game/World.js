@@ -30,6 +30,7 @@ import { buildAscent, ASCENT_SPAWNS } from './Map_Ascent.js';
 import { RoundedBoxGeometry } from '../../vendor/RoundedBoxGeometry.js';
 import { surfaceTextures, applyWorldUVs } from './VisualAssets.js';
 import { Atmosphere } from './Atmosphere.js';
+import { applyWorldShader, updateWorldShaderUniforms } from './WorldShaders.js';
 
 /** 独立地图模块表：CONFIG.maps.list[].module 指定用哪个 */
 const MODULES = {
@@ -60,30 +61,29 @@ export const COLORS = {
 
 /** 地图主题：环境光 / 天空 / 雾 / 地面 / 墙 的配色 */
 export const MAP_THEMES = {
-  // v0.12.43：地图只剩核弹小镇(town) / 装卸货场(industrial)，
-  //           其余主题（grass/sand/night/forest）随对应地图一并下线。
+  // v0.12.43 / Cinematic 2.0：强冷暖对比与戏剧化光影层次
   industrial: {
-    sky: 0x91a8ba, fog: 0x9cabb6, fogNear: 62, fogFar: 190,
-    hemiSky: 0xd4e3ee, hemiGround: 0x3c4650, hemiI: 0.72,
-    sun: 0xffedda, sunI: 1.85, ambient: 0.075,
-    ground: 0x89949e, groundAlt: 0x838e98, wall: 0x586570, trim: 0xc5cdd3,
+    sky: 0x0e1824, fog: 0x111c29, fogNear: 18, fogFar: 96,
+    hemiSky: 0x2c435c, hemiGround: 0x0c1118, hemiI: 0.36,
+    sun: 0x7ea3d4, sunI: 1.15, ambient: 0.04,
+    ground: 0x5c6670, groundAlt: 0x56606a, wall: 0x414b55, trim: 0xa4aeb8,
   },
   desert: {
-    sky: 0xdcc8a7, fog: 0xd8bf98, fogNear: 58, fogFar: 175,
-    hemiSky: 0xffefd2, hemiGround: 0x756047, hemiI: 0.82,
-    sun: 0xffdfac, sunI: 2.05, ambient: 0.085,
+    sky: 0xdcc8a7, fog: 0xd5ba90, fogNear: 50, fogFar: 165,
+    hemiSky: 0xffe8c6, hemiGround: 0x6b563e, hemiI: 0.56,
+    sun: 0xffdfac, sunI: 2.35, ambient: 0.06,
     ground: 0xc8ae7f, groundAlt: 0xc1a777, wall: 0xae9164, trim: 0xdfcba7,
   },
   venice: {
-    sky: 0x82b8e4, fog: 0xaecfe3, fogNear: 65, fogFar: 200,
-    hemiSky: 0xdceeff, hemiGround: 0x746c61, hemiI: 0.88,
-    sun: 0xffefd5, sunI: 1.95, ambient: 0.08,
+    sky: 0x7cb4e2, fog: 0xa6c8de, fogNear: 56, fogFar: 185,
+    hemiSky: 0xd4e8fa, hemiGround: 0x665e53, hemiI: 0.60,
+    sun: 0xffefd5, sunI: 2.25, ambient: 0.055,
     ground: 0xaeb7be, groundAlt: 0xa6b0b7, wall: 0xddd4c5, trim: 0xa94e35,
   },
   town: {
-    sky: 0xb9dcf2, fog: 0xd0e3ed, fogNear: 82, fogFar: 235,
-    hemiSky: 0xe4f2fa, hemiGround: 0x858c73, hemiI: 0.88,
-    sun: 0xfff0d9, sunI: 1.95, ambient: 0.095,
+    sky: 0xb5daf2, fog: 0xc9dfeb, fogNear: 70, fogFar: 215,
+    hemiSky: 0xdfeff9, hemiGround: 0x747c64, hemiI: 0.64,
+    sun: 0xfff0d9, sunI: 2.20, ambient: 0.065,
     ground: 0x83a56d, groundAlt: 0x7f9f69, wall: 0xafa487, trim: 0xdaceb3,
   },
 };
@@ -151,7 +151,7 @@ export class World {
       roughnessMap: textures.roughnessMap,
       roughness: kind === 'metal' ? 0.36 : kind === 'wood' ? 0.72 : 0.84,
       metalness: kind === 'metal' ? 0.74 : kind === 'wood' ? 0.02 : 0.04,
-      envMapIntensity: kind === 'metal' ? 1.28 : kind === 'wood' ? 0.42 : 0.45,
+      envMapIntensity: kind === 'ground' && this.mapId === 'shipment' ? 2.0 : kind === 'metal' ? 1.38 : kind === 'wood' ? 0.42 : 0.45,
       flatShading: false,
       transparent: Boolean(opts.transparent),
       opacity: opts.opacity ?? 1,
@@ -159,6 +159,8 @@ export class World {
     if (opts.emissive) {
       mat.emissive = new THREE.Color(opts.emissive);
       mat.emissiveIntensity = opts.emissiveIntensity ?? 1;
+    } else {
+      applyWorldShader(mat, kind);
     }
     this._materials.set(key, mat);
     return mat;
@@ -431,6 +433,7 @@ export class World {
   }
 
   update(dt, camera) {
+    updateWorldShaderUniforms(dt, this.mapId, this.quality);
     this.atmosphere?.update(dt, camera);
   }
 
@@ -458,28 +461,60 @@ export class World {
       ctx.fillRect(0, 0, 64, 128);
       this._rayTex = new THREE.CanvasTexture(cv);
     }
-    const rayColor = t?.sun ?? 0xfff0d4;
-    const mat = new THREE.MeshBasicMaterial({
-      color: rayColor,
-      map: this._rayTex,
+    const isRainPort = this.mapId === 'shipment';
+    const rayColor = new THREE.Color(isRainPort ? 0xff8a2b : (t?.sun ?? 0xfff0d4));
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: rayColor },
+        uOpacity: { value: isRainPort ? 0.095 : 0.085 },
+      },
+      vertexShader: /* glsl */`
+        varying vec2 vUv;
+        varying vec3 vNormalV;
+        varying vec3 vViewDir;
+        void main() {
+          vUv = uv;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vNormalV = normalize(normalMatrix * normal);
+          vViewDir = normalize(-mv.xyz);
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: /* glsl */`
+        precision mediump float;
+        uniform vec3 uColor;
+        uniform float uOpacity;
+        varying vec2 vUv;
+        varying vec3 vNormalV;
+        varying vec3 vViewDir;
+        void main() {
+          float fresnel = pow(abs(dot(normalize(vNormalV), normalize(vViewDir))), 2.8);
+          float vFade = pow(1.0 - vUv.y, 1.6) * smoothstep(0.0, 0.16, vUv.y) * smoothstep(1.0, 0.62, vUv.y);
+          float a = fresnel * vFade * uOpacity;
+          if (a < 0.002) discard;
+          gl_FragColor = vec4(uColor, a);
+        }
+      `,
       transparent: true,
-      opacity: 0.42,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
       fog: false,
     });
-    const spots = this.mapId === 'shipment'
-      ? [[-9, -8], [9, -8], [-9, 8], [9, 8]]
+    const spots = isRainPort
+      ? [[-9.5, -9.5], [9.5, -9.5], [-9.5, 9.5], [9.5, 9.5], [0, 0]]
       : [[0, 0], [18, -15], [-18, -15], [0, 14]];
-    const geo = new THREE.PlaneGeometry(5.6, 16.0);
+    const coneGeo = new THREE.CylinderGeometry(0.16, 3.4, 12.0, 28, 1, true);
     for (const [rx, rz] of spots) {
-      const m = new THREE.Mesh(geo, mat);
-      m.position.set(rx, 8.2, rz);
-      m.rotation.set(0.18, 0.52, 0.24);
-      m.renderOrder = 1;
+      const m = new THREE.Mesh(coneGeo, mat);
+      m.position.set(rx, 6.0, rz);
+      if (!isRainPort) m.rotation.set(0.18, 0.52, 0.24);
+      m.renderOrder = 3;
       this.root.add(m);
       this.meshes.push(m);
+      if (isRainPort) {
+        this.pointLight(rx, 5.6, rz, 0xff8a2b, 2.8, 22);
+      }
     }
   }
 

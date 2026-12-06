@@ -218,26 +218,11 @@ const FINAL_FRAG = /* glsl */`
     return (lb < lMin || lb > lMax) ? a : b;
   }
 
-  // AgX-inspired 电影级色调映射：高光自然滚落退饱和，色彩层次极佳
-  vec3 agxTonemap(vec3 val) {
-    const mat3 agx_mat = mat3(
-      0.842479062253094, 0.0423282422610123, 0.0423756549057051,
-      0.0784335999999992, 0.878468636469772, 0.0784336,
-      0.0792237451477643, 0.0791661274605434, 0.879142973793104
-    );
-    const mat3 agx_mat_inv = mat3(
-      1.19687900512017, -0.0528968517574562, -0.0529716355144438,
-      -0.0980208811401368, 1.15190312990417, -0.0980434501171241,
-      -0.0990297440797205, -0.0989611768448433, 1.15107367264116
-    );
-    val = max(val, vec3(1e-6));
-    val = agx_mat * val;
-    val = clamp((log2(val) + 12.47393) / 16.5, 0.0, 1.0);
-    vec3 x2 = val * val;
-    vec3 x4 = x2 * x2;
-    val = 15.5 * x4 * x2 - 40.14 * x4 * val + 31.96 * x4 - 6.868 * x2 * val + 0.4298 * x2 + 0.1191 * val - 0.00232;
-    val = agx_mat_inv * val;
-    return clamp(val, 0.0, 1.0);
+  // 暗部沉稳、高光柔和滚落的 Filmic ACES-AgX 混合曲线
+  vec3 agxTonemap(vec3 x) {
+    vec3 a = x * (x + 0.0245786) - 0.000090537;
+    vec3 b = x * (0.983729 * x + 0.4329510) + 0.238081;
+    return clamp(a / b, 0.0, 1.0);
   }
 
   vec3 linearToSrgb(vec3 c) {
@@ -388,8 +373,8 @@ export class CinematicRenderer {
     this.brightMat = shader(BRIGHT_FRAG, {
       tInput: { value: null },
       uTexel: { value: new THREE.Vector2() },
-      uThreshold: { value: this.hdr ? 1.02 : 0.74 },
-      uKnee: { value: 0.55 },
+      uThreshold: { value: this.hdr ? 0.80 : 0.64 },
+      uKnee: { value: 0.58 },
     });
     this.downMat = shader(DOWN_FRAG, { tInput: { value: null }, uTexel: { value: new THREE.Vector2() } });
     this.blurMat = shader(BLUR_FRAG, { tInput: { value: null }, uDirection: { value: new THREE.Vector2() } });
@@ -426,7 +411,7 @@ export class CinematicRenderer {
       tGodRays: { value: this.black.texture },
       uResolution: { value: new THREE.Vector2(2, 2) },
       uTime: { value: 0 },
-      uExposure: { value: 1.08 },
+      uExposure: { value: 1.18 },
       uBloomStrength: { value: 0.38 },
       uUseAO: { value: 1 },
       uUseRays: { value: 1 },
