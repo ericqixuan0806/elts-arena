@@ -116,7 +116,7 @@ export class Game {
     this.renderer.autoClear = false;
     this.cinematic = new CinematicRenderer(this.renderer);
     this.cinematic.setEnabled(this.store?.get('settings.postFx') !== false);
-    this.cinematic.setQuality(this.store?.get('settings.visualQuality') || 'high');
+    this.cinematic.setQuality(this.store?.get('settings.visualQuality') || 'cinematic');
   }
 
   _initScene() {
@@ -124,7 +124,7 @@ export class Game {
     this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.05, 320);
     this.camera.rotation.order = 'YXZ';
 
-    this.world = new World(this.scene, 'nuketown', this.renderer);
+    this.world = new World(this.scene, 'shipment', this.renderer);
     this.player = new Player(this.camera, this.world, this.input);
 
     // ---------------- Stage 2：战斗层 ----------------

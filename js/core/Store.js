@@ -75,12 +75,12 @@ export function createInitialState() {
       mapPool: [...CONFIG.maps.defaultPool],  // 开局地图池（玩家可在大厅勾选）
       nextMap: 'shipment',                     // v0.12.32 大厅手动选中的下一局地图
       mapPoolTouched: false,                   // 玩家手动勾过地图池（false = 跟随默认池，新图自动加入）
-      lastMap: 'nuketown',                        // 上一次实际进入的地图
+      lastMap: 'shipment',                        // 上一次实际进入的地图
       musicVolume: 0.55,                       // 背景音乐音量 0~1（登录 / 大厅 / 面板）
       musicMuted: false,
       killVolume: 1.0,
       postFx: true,                       // HDR 后期总开关
-      visualQuality: 'high',              // cinematic / high / balanced / performance
+      visualQuality: 'cinematic',         // cinematic / high / balanced / performance
     },
     match: {
       kills: 0,

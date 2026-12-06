@@ -237,7 +237,7 @@ export const CONFIG = {
   },
 
   maps: {
-    defaultPool: ['nuketown', 'shipment', 'dust2', 'ascent'],
+    defaultPool: ['shipment', 'nuketown', 'dust2', 'ascent'],
     list: [
       {
         id: 'nuketown', name: '核弹小镇',

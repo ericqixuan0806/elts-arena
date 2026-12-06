@@ -89,7 +89,7 @@ export const MAP_THEMES = {
 };
 
 export class World {
-  constructor(scene, mapId = 'nuketown', renderer = null) {
+  constructor(scene, mapId = 'shipment', renderer = null) {
     this.scene = scene;
     this.renderer = renderer;
     this.colliders = [];
