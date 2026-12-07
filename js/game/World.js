@@ -63,10 +63,10 @@ export const COLORS = {
 export const MAP_THEMES = {
   // v0.12.43 / Cinematic 2.0：强冷暖对比与戏剧化光影层次
   industrial: {
-    sky: 0x0e1824, fog: 0x111c29, fogNear: 18, fogFar: 96,
-    hemiSky: 0x2c435c, hemiGround: 0x0c1118, hemiI: 0.36,
-    sun: 0x7ea3d4, sunI: 1.15, ambient: 0.04,
-    ground: 0x5c6670, groundAlt: 0x56606a, wall: 0x414b55, trim: 0xa4aeb8,
+    sky: 0x1c314a, fog: 0x1a2a3d, fogNear: 20, fogFar: 105,
+    hemiSky: 0x4c739e, hemiGround: 0x1a2533, hemiI: 0.74,
+    sun: 0x8fb4e8, sunI: 1.38, ambient: 0.12,
+    ground: 0x5c6670, groundAlt: 0x56606a, wall: 0x45505b, trim: 0xaab4be,
   },
   desert: {
     sky: 0xdcc8a7, fog: 0xd5ba90, fogNear: 50, fogFar: 165,

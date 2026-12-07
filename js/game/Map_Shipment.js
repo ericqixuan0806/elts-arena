@@ -18,6 +18,8 @@
  */
 
 import * as THREE from 'three';
+import { surfaceTextures } from './VisualAssets.js';
+import { applyWorldShader } from './WorldShaders.js';
 
 /* ============================== 常量 ============================== */
 
@@ -227,13 +229,18 @@ function ribMaterial(hex, len, h, layer = OFFSET_FACE) {
   const tex = ribTexture(hex).clone();
   tex.needsUpdate = true;
   tex.repeat.set(Math.max(1, len / 0.95), Math.max(1, h / 1.6));
+  const micro = surfaceTextures('metal');
   const mat = new THREE.MeshStandardMaterial({
-    map: tex, bumpMap: tex, bumpScale: 0.045,
-    // 箱体是“带磨损的喷漆钢”，不是纯金属镜面；粗糙度略高于裸钢。
-    roughness: 0.56, metalness: 0.38,
-    envMapIntensity: 0.82,
+    map: tex,
+    normalMap: micro.normalMap,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughnessMap: micro.roughnessMap,
+    // 箱体是“带磨损的湿润喷漆钢”，叠加世界空间波纹与雨水锈迹流痕
+    roughness: 0.44, metalness: 0.46,
+    envMapIntensity: 1.25,
     polygonOffset: true, polygonOffsetFactor: layer, polygonOffsetUnits: layer,
   });
+  applyWorldShader(mat, 'metal');
   _matCache.set(key, mat);
   return mat;
 }
@@ -335,23 +342,35 @@ function crateMaterial() {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
+  const woodTex = surfaceTextures('wood');
   _crateMat = new THREE.MeshStandardMaterial({
-    map: tex, bumpMap: tex, bumpScale: 0.032,
-    roughness: 0.78, metalness: 0.03, envMapIntensity: 0.32,
+    map: tex,
+    normalMap: woodTex.normalMap,
+    normalScale: new THREE.Vector2(0.65, 0.65),
+    roughnessMap: woodTex.roughnessMap,
+    roughness: 0.72, metalness: 0.04, envMapIntensity: 0.48,
   });
+  applyWorldShader(_crateMat, 'wood');
   return _crateMat;
 }
 
-/** 素色材质（顶面 / 门框 / 加强筋）—— layer 控制深度分层，避免与箱大面共面闪烁 */
+/** 素色材质（顶面 / 门框 / 加强筋 / 掩体）—— 接入法线微表面与世界空间着色，彻底消除塑料感 */
 function flatMaterial(hex, layer = OFFSET_FACE) {
   const key = `flat|${hex}|${layer}`;
   const hit = _matCache.get(key);
   if (hit) return hit;
+  const micro = surfaceTextures('metal');
   const mat = new THREE.MeshStandardMaterial({
-    color: hex, roughness: 0.62, metalness: 0.32, envMapIntensity: 0.55,
+    color: hex,
+    map: micro.map,
+    normalMap: micro.normalMap,
+    normalScale: new THREE.Vector2(0.42, 0.42),
+    roughnessMap: micro.roughnessMap,
+    roughness: 0.48, metalness: 0.42, envMapIntensity: 0.92,
     flatShading: false,
     polygonOffset: true, polygonOffsetFactor: layer, polygonOffsetUnits: layer,
   });
+  applyWorldShader(mat, 'concrete');
   _matCache.set(key, mat);
   return mat;
 }

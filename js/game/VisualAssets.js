@@ -307,8 +307,25 @@ export function environmentForTheme(theme, key = 'town', renderer = null) {
         }
       }
 
-      // 太阳高光反射源（+X 与 +Z 交界方向，匹配 sun.position(42, 62, 30)）
-      if (face === 0 || face === 4) {
+      // 太阳 / 夜间港口高光反射源（让水洼和金属枪身倒映出绚丽的冷暖光影）
+      if (key === 'shipment') {
+        if (face !== 3) {
+          // 多个高反差暖橙工业探照灯与冷青霓虹反射斑
+          const spots = [
+            [64, 96, 48, '255,155,60', 0.95],
+            [196, 102, 44, '255,140,45', 0.90],
+            [128, 118, 56, '55,185,255', 0.65],
+          ];
+          for (const [sx, sy, sr, rgb, alpha] of spots) {
+            const sp = ctx.createRadialGradient(sx, sy, 0, sx, sy, sr);
+            sp.addColorStop(0, `rgba(255,248,235,${alpha})`);
+            sp.addColorStop(0.22, `rgba(${rgb},${alpha * 0.8})`);
+            sp.addColorStop(1, `rgba(${rgb},0)`);
+            ctx.fillStyle = sp;
+            ctx.fillRect(sx - sr, sy - sr, sr * 2, sr * 2);
+          }
+        }
+      } else if (face === 0 || face === 4) {
         const sx = face === 0 ? 172 : 190;
         const sy = 64;
         const sun = ctx.createRadialGradient(sx, sy, 0, sx, sy, 68);

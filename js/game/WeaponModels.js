@@ -26,8 +26,8 @@ function buildMaterials(c = {}) {
       color: color ?? 0x444c56,
       roughness: opts.roughness ?? mp.roughness ?? 0.30,
       metalness: opts.metalness ?? mp.metalness ?? 0.64,
-      clearcoat: opts.clearcoat ?? (isSpecial ? 0.58 : 0.42),
-      clearcoatRoughness: opts.clearcoatRoughness ?? 0.14,
+      clearcoat: opts.clearcoat ?? (isSpecial ? 0.52 : 0.28),
+      clearcoatRoughness: opts.clearcoatRoughness ?? 0.26,
       flatShading: false,
     });
     const tex = part ? paint(part) : null;
@@ -35,14 +35,8 @@ function buildMaterials(c = {}) {
       m.map = tex;
       m.bumpMap = tex;
       m.bumpScale = isSpecial ? 0.005 : 0.0032;
-    } else {
-      // 无迷彩零件使用高精度切线空间法线与粗糙度微表面，呈现真实机械加工质感
-      const micro = surfaceTextures('metal');
-      m.normalMap = micro.normalMap;
-      m.normalScale = new THREE.Vector2(0.28, 0.28);
-      m.roughnessMap = micro.roughnessMap;
     }
-    m.envMapIntensity = isSpecial ? 1.85 : 1.68;
+    m.envMapIntensity = isSpecial ? 1.55 : 1.25;
     m.customProgramCacheKey = () => 'elts_weapon_rim_v1';
     m.onBeforeCompile = (shader) => {
       shader.fragmentShader = shader.fragmentShader.replace(
