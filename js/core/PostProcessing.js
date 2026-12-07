@@ -294,8 +294,8 @@ const FINAL_FRAG = /* glsl */`
     color = linearToSrgb(clamp(color, 0.0, 1.0));
 
     // 电影呼吸暗角 + 胶片微颗粒
-    float vignette = smoothstep(0.28, 0.84, length(p * vec2(0.86, 1.0)));
-    color *= 1.0 - vignette * 0.21;
+    float vignette = smoothstep(0.32, 0.88, length(p * vec2(0.86, 1.0)));
+    color *= 1.0 - vignette * 0.12;
     float grain = (hash(gl_FragCoord.xy + fract(uTime) * 173.0) - 0.5) * uGrain;
     color += grain * (0.35 + 0.65 * (1.0 - luma(color)));
 
@@ -411,7 +411,7 @@ export class CinematicRenderer {
       tGodRays: { value: this.black.texture },
       uResolution: { value: new THREE.Vector2(2, 2) },
       uTime: { value: 0 },
-      uExposure: { value: 1.18 },
+      uExposure: { value: 1.42 },
       uBloomStrength: { value: 0.38 },
       uUseAO: { value: 1 },
       uUseRays: { value: 1 },

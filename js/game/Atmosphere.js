@@ -311,9 +311,9 @@ export class Atmosphere {
     const boxGeo = new THREE.BoxGeometry(1, 1, 1);
     const isNightPort = world.mapId === 'shipment';
     const baseCol = isNightPort
-      ? new THREE.Color(0x0b1420)
+      ? new THREE.Color(0x142234)
       : new THREE.Color(theme.fog).lerp(new THREE.Color(theme.wall || 0x444c56), 0.35);
-    const fogCol = new THREE.Color(isNightPort ? 0x132030 : theme.fog);
+    const fogCol = new THREE.Color(isNightPort ? 0x223850 : theme.fog);
 
     const mat = new THREE.ShaderMaterial({
       uniforms: {

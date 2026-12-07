@@ -63,10 +63,10 @@ export const COLORS = {
 export const MAP_THEMES = {
   // v0.12.43 / Cinematic 2.0：强冷暖对比与戏剧化光影层次
   industrial: {
-    sky: 0x1c314a, fog: 0x1a2a3d, fogNear: 20, fogFar: 105,
-    hemiSky: 0x4c739e, hemiGround: 0x1a2533, hemiI: 0.74,
-    sun: 0x8fb4e8, sunI: 1.38, ambient: 0.12,
-    ground: 0x5c6670, groundAlt: 0x56606a, wall: 0x45505b, trim: 0xaab4be,
+    sky: 0x2d4a6e, fog: 0x243b55, fogNear: 28, fogFar: 135,
+    hemiSky: 0x7aa4d4, hemiGround: 0x2d3b4d, hemiI: 1.15,
+    sun: 0xc2daff, sunI: 2.15, ambient: 0.24,
+    ground: 0x6b7682, groundAlt: 0x646f7b, wall: 0x4f5c69, trim: 0xb8c2cc,
   },
   desert: {
     sky: 0xdcc8a7, fog: 0xd5ba90, fogNear: 50, fogFar: 165,
@@ -513,7 +513,7 @@ export class World {
       this.root.add(m);
       this.meshes.push(m);
       if (isRainPort) {
-        this.pointLight(rx, 5.6, rz, 0xff8a2b, 2.8, 22);
+        this.pointLight(rx, 5.6, rz, 0xffa855, 4.2, 28);
       }
     }
   }

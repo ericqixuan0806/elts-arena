@@ -166,10 +166,9 @@ export function applyWorldShader(mat, variant = 'concrete') {
           * step(0.85, vEltsWorldNormal.y)
           * smoothstep(0.02, 0.18, uEltsWetness);
 
-        // 多孔吸湿变暗（Porous Darkening）+ 积水区深压暗以凸显镜面倒影
-        float damp = clamp(uEltsWetness * 0.42 + eltsPuddle * 0.58, 0.0, 1.0);
-        diffuseColor.rgb *= mix(1.0, 0.58, uEltsWetness * 0.45);
-        diffuseColor.rgb *= mix(1.0, 0.20, eltsPuddle);
+        // 多孔吸湿变暗（Porous Darkening）+ 积水区适度压暗以保持通透并凸显倒影
+        diffuseColor.rgb *= mix(1.0, 0.74, uEltsWetness * 0.45);
+        diffuseColor.rgb *= mix(1.0, 0.44, eltsPuddle);
       `;
       roughInjection = /* glsl */`
         float pNoiseR = eltsFbm2(vEltsWorldPos.xz * 0.145 + vec2(3.7, 8.2));
