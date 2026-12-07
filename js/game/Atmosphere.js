@@ -346,11 +346,19 @@ export class Atmosphere {
         void main() {
           vec3 col = mix(uBaseColor, uFogColor, 0.55);
           if (uNight > 0.5) {
-            vec2 winCell = floor(vec2((vWp.x + vWp.z) * 0.45, vWp.y * 0.55));
-            float winOn = step(0.92, skyHash(winCell)) * step(vLocalY, 0.44);
-            vec3 winCol = mix(vec3(1.0, 0.58, 0.22), vec3(0.35, 0.72, 1.0), step(0.5, skyHash(winCell + 7.1)));
-            float beacon = step(0.48, vLocalY) * step(0.84, skyHash(floor(vWp.xz * 0.18)));
-            col += winCol * winOn * 0.35 + vec3(1.0, 0.12, 0.08) * beacon * 1.4;
+            // 按楼层 3.4m / 开间 2.6m 排布的真实窗格：窗框留缝，亮灯比例 ~28%，亮度与色温逐窗不同
+            vec2 g = vec2((vWp.x + vWp.z) / 2.6, vWp.y / 3.4);
+            vec2 cell = floor(g);
+            vec2 f = fract(g);
+            float pane = step(0.20, f.x) * step(f.x, 0.74) * step(0.30, f.y) * step(f.y, 0.80);
+            // 远处窗格小于像素时退化为平均覆盖率，杜绝摩尔纹与闪烁
+            float aa = clamp(1.0 - max(fwidth(g.x), fwidth(g.y)) * 1.6, 0.0, 1.0);
+            pane = mix(0.27, pane, aa);
+            float lit = step(0.72, skyHash(cell)) * step(1.5, vWp.y) * step(vLocalY, 0.44);
+            float level = 0.25 + 0.75 * skyHash(cell + 3.3);
+            vec3 winCol = mix(vec3(1.0, 0.66, 0.34), vec3(0.62, 0.82, 1.0), step(0.62, skyHash(cell + 7.1)));
+            float beacon = step(0.485, vLocalY) * step(0.84, skyHash(floor(vWp.xz * 0.18)));
+            col += winCol * pane * lit * level * 0.55 + vec3(1.0, 0.12, 0.08) * beacon * 1.4;
           }
           // 底部融入地平线雾气，顶部保留清晰暗影轮廓
           float hFade = smoothstep(-2.0, 14.0, vWp.y);

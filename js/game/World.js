@@ -506,6 +506,11 @@ export class World {
       : [[0, 0], [18, -15], [-18, -15], [0, 14]];
     const coneGeo = new THREE.CylinderGeometry(0.16, 3.4, 12.0, 28, 1, true);
     for (const [rx, rz] of spots) {
+      if (isRainPort) {
+        // 装卸货场的光锥改由场外灯杆射出（Map_Shipment.addPortFloodlight），这里只保留无形暖色补光
+        this.pointLight(rx, 5.6, rz, 0xffa855, 3.0, 24);
+        continue;
+      }
       const m = new THREE.Mesh(coneGeo, mat);
       m.position.set(rx, 6.0, rz);
       if (!isRainPort) m.rotation.set(0.18, 0.52, 0.24);

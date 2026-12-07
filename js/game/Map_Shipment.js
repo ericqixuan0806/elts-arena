@@ -233,7 +233,7 @@ function ribMaterial(hex, len, h, layer = OFFSET_FACE) {
   const mat = new THREE.MeshStandardMaterial({
     map: tex,
     normalMap: micro.normalMap,
-    normalScale: new THREE.Vector2(0.45, 0.45),
+    normalScale: new THREE.Vector2(0.14, 0.14),
     roughnessMap: micro.roughnessMap,
     // 箱体是“带磨损的湿润喷漆钢”，叠加世界空间波纹与雨水锈迹流痕
     roughness: 0.44, metalness: 0.46,
@@ -364,7 +364,7 @@ function flatMaterial(hex, layer = OFFSET_FACE) {
     color: hex,
     map: micro.map,
     normalMap: micro.normalMap,
-    normalScale: new THREE.Vector2(0.42, 0.42),
+    normalScale: new THREE.Vector2(0.16, 0.16),
     roughnessMap: micro.roughnessMap,
     roughness: 0.48, metalness: 0.42, envMapIntensity: 0.92,
     flatShading: false,
@@ -373,6 +373,83 @@ function flatMaterial(hex, layer = OFFSET_FACE) {
   applyWorldShader(mat, 'concrete');
   _matCache.set(key, mat);
   return mat;
+}
+
+/* ============================== 港口钠灯：灯头 → 体积光锥 → 投影聚光灯 ============================== */
+
+let _floodConeMat = null;
+function floodConeMaterial() {
+  if (_floodConeMat) return _floodConeMat;
+  _floodConeMat = new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Color(0xffb46e) }, uOpacity: { value: 0.13 } },
+    vertexShader: /* glsl */`
+      varying vec2 vUv;
+      varying vec3 vN;
+      varying vec3 vV;
+      varying float vDist;
+      void main() {
+        vUv = uv;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vN = normalize(normalMatrix * normal);
+        vV = normalize(-mv.xyz);
+        vDist = -mv.z;
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */`
+      precision mediump float;
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      varying vec3 vN;
+      varying vec3 vV;
+      varying float vDist;
+      void main() {
+        float t = 1.0 - vUv.y;                       // 0 = 灯头，1 = 地面
+        float core = pow(abs(dot(normalize(vN), normalize(vV))), 2.2);
+        float along = smoothstep(0.0, 0.06, t) * (1.0 - smoothstep(0.55, 1.0, t)) * (1.0 - t * 0.55);
+        float nearFade = smoothstep(1.5, 9.0, vDist); // 相机进入光柱时不再糊满整屏
+        float a = core * along * nearFade * uOpacity;
+        if (a < 0.002) discard;
+        gl_FragColor = vec4(uColor, a);
+      }
+    `,
+    transparent: true, blending: THREE.AdditiveBlending,
+    depthWrite: false, side: THREE.DoubleSide, fog: false,
+  });
+  return _floodConeMat;
+}
+
+function addPortFloodlight(world, px, pz) {
+  if (!world.root || !world.meshes) return; // Minimap 代理只收集碰撞体
+  const head = new THREE.Vector3(px, 13.15, pz);
+  const target = new THREE.Vector3(px * 0.42, 0, pz * 0.42);
+  const dir = target.clone().sub(head);
+  const len = dir.length();
+  dir.normalize();
+  const radius = 5.2;
+
+  const geo = new THREE.CylinderGeometry(0.42, radius, len, 36, 1, true);
+  geo.translate(0, -len / 2, 0);
+  const cone = new THREE.Mesh(geo, floodConeMaterial());
+  cone.position.copy(head);
+  cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir);
+  cone.renderOrder = 3;
+  cone.frustumCulled = false;
+  world.root.add(cone);
+  world.meshes.push(cone);
+
+  const spot = new THREE.SpotLight(0xffb36a, 1150, 60, Math.atan(radius / len) * 1.25, 0.6, 2);
+  spot.position.copy(head);
+  spot.target.position.copy(target);
+  spot.castShadow = true;
+  spot.shadow.mapSize.set(1024, 1024);
+  spot.shadow.bias = -0.0004;
+  spot.shadow.normalBias = 0.035;
+  spot.shadow.camera.near = 2;
+  spot.shadow.camera.far = 60;
+  world.root.add(spot, spot.target);
+  world.meshes.push(spot, spot.target);
 }
 
 /* ============================== 集装箱生成器 ============================== */
@@ -793,11 +870,13 @@ export function buildShipment(world, theme) {
 
   /* ---------- 8. COD 装卸货场（Shipment）标志性港口工业氛围（场外装饰，零空气墙、零穿模） ---------- */
   const poleMat = flatMaterial(0x3a424c);
-  const lampMat = new THREE.MeshBasicMaterial({ color: 0xe6f3ff });
+  // 灯头为 HDR 自发光（>1.0），触发 Bloom 与变形光晕；光锥与聚光灯都从这里射出
+  const lampMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffc68a).multiplyScalar(3.4) });
   for (const [px, pz] of [[-17.2, -16.0], [17.2, -16.0], [-17.2, 16.0], [17.2, 16.0]]) {
     world.box(px, 0, pz, 0.34, 13.5, 0.34, 0x3a424c, { material: poleMat, solid: false, castShadow: false });
     world.box(px, 13.5, pz, 2.2, 0.35, 0.65, 0x262c34, { material: poleMat, solid: false, castShadow: false });
-    world.box(px, 13.3, pz, 1.9, 0.22, 0.72, 0xe6f3ff, { material: lampMat, solid: false, castShadow: false });
+    world.box(px, 13.3, pz, 1.9, 0.22, 0.72, 0xffc68a, { material: lampMat, solid: false, castShadow: false });
+    addPortFloodlight(world, px, pz);
   }
   const craneMat = flatMaterial(0x9a3412);
   world.box(-14.5, 0, -22.5, 1.1, 18.0, 1.1, 0x9a3412, { material: craneMat, solid: false, castShadow: false });

@@ -6,6 +6,29 @@
  * 并直接挂载当前装备的 WeaponModels 3D 枪械用于大厅主舞台展示（局内不渲染）。
  */
 import * as THREE from 'three';
+import { surfaceTextures } from './VisualAssets.js';
+
+function applyOperatorRim(mat, rimHex, texKind = null, strength = 0.42) {
+  if (texKind) {
+    const tex = surfaceTextures(texKind);
+    mat.normalMap = tex.normalMap;
+    mat.normalScale = new THREE.Vector2(texKind === 'metal' ? 0.22 : 0.34, texKind === 'metal' ? 0.22 : 0.34);
+    mat.roughnessMap = tex.roughnessMap;
+  }
+  const rimCol = new THREE.Color(rimHex);
+  mat.customProgramCacheKey = () => `elts_op_rim_${rimHex}_${strength}_${mat.isMeshPhysicalMaterial ? 'p' : 's'}`;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uOpRimColor = { value: rimCol };
+    shader.uniforms.uOpRimStrength = { value: strength };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uOpRimColor;\nuniform float uOpRimStrength;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float opRim = pow(1.0 - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0), 3.0);
+        totalEmissiveRadiance += uOpRimColor * opRim * uOpRimStrength;
+      `);
+  };
+  return mat;
+}
 
 const SKIN_THEMES = {
   default: { suit: 0x1c2533, armor: 0x334155, plate: 0x111827, accent: 0xc9ff3f, visor: 0x38bdf8, metal: 0x94a3b8 },
@@ -48,15 +71,28 @@ export function createPlayerThirdPersonModel({ skinTheme = 'default', withPedest
   root.add(character);
 
   const mats = {
-    suit:   new THREE.MeshStandardMaterial({ color: theme.suit, roughness: 0.62, metalness: 0.22 }),
-    armor:  new THREE.MeshStandardMaterial({ color: theme.armor, roughness: 0.30, metalness: 0.65 }),
-    plate:  new THREE.MeshStandardMaterial({ color: theme.plate, roughness: 0.44, metalness: 0.48 }),
-    metal:  new THREE.MeshStandardMaterial({ color: theme.metal, roughness: 0.20, metalness: 0.90 }),
+    suit: applyOperatorRim(new THREE.MeshStandardMaterial({
+      color: theme.suit, roughness: 0.68, metalness: 0.16, envMapIntensity: 0.75,
+    }), theme.accent, 'concrete', 0.28),
+    armor: applyOperatorRim(new THREE.MeshPhysicalMaterial({
+      color: theme.armor, roughness: 0.26, metalness: 0.72,
+      clearcoat: 0.48, clearcoatRoughness: 0.20, envMapIntensity: 1.35,
+    }), theme.accent, 'metal', 0.42),
+    plate: applyOperatorRim(new THREE.MeshPhysicalMaterial({
+      color: theme.plate, roughness: 0.38, metalness: 0.56,
+      clearcoat: 0.32, clearcoatRoughness: 0.26, envMapIntensity: 1.15,
+    }), theme.accent, 'metal', 0.34),
+    metal: applyOperatorRim(new THREE.MeshPhysicalMaterial({
+      color: theme.metal, roughness: 0.16, metalness: 0.92,
+      clearcoat: 0.55, clearcoatRoughness: 0.14, envMapIntensity: 1.55,
+    }), theme.visor, 'metal', 0.38),
     accent: new THREE.MeshStandardMaterial({
-      color: theme.accent, emissive: theme.accent, emissiveIntensity: 1.05, roughness: 0.18, metalness: 0.70,
+      color: theme.accent, emissive: theme.accent, emissiveIntensity: 1.45, roughness: 0.18, metalness: 0.70,
     }),
-    visor: new THREE.MeshStandardMaterial({
-      color: theme.visor, emissive: theme.visor, emissiveIntensity: 0.85, roughness: 0.06, metalness: 0.96,
+    visor: new THREE.MeshPhysicalMaterial({
+      color: theme.visor, emissive: theme.visor, emissiveIntensity: 0.95,
+      roughness: 0.04, metalness: 0.96, clearcoat: 1.0, clearcoatRoughness: 0.04,
+      iridescence: 0.9, iridescenceIOR: 1.33, envMapIntensity: 1.9,
     }),
   };
 

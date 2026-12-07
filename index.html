@@ -30,7 +30,7 @@
 <title>ELTS ARENA — Cinematic FPS</title>
 <meta name="description" content="ELTS ARENA — 电影级 HDR 网页第一人称射击游戏，支持四张地图、武器改装与云存档。" />
 <link rel="stylesheet" href="./css/style.css" />
-<link rel="stylesheet" href="./css/cinematic.css?v=3.3.0" />
+<link rel="stylesheet" href="./css/cinematic.css?v=3.4.0" />
 <!-- v0.12.22：Netlify 会给站点在 body 末尾异步注入「Powered by Netlify」悬浮徽标
      （一个固定右下角、z-index 很高的 iframe/div），移动端正好压住开火与换弹键。
      这里是第一层处理：CSS 全量屏蔽，连命中区域一起干掉（pointer-events:none），
@@ -781,7 +781,7 @@
 <!-- 重生黑屏过渡：淡入淡出一秒，掩护相机从上帝视角切回第一人称 -->
 <div id="fade-layer" class="fade-layer" aria-hidden="true"></div>
 
-<script type="module" src="./js/main.js?v=3.3.0"></script>
+<script type="module" src="./js/main.js?v=3.4.0"></script>
 
 <!-- v0.12.22：第二层处理 —— 徽标是运行时注入的，CSS 万一被内联样式覆盖，
      就直接把节点从 DOM 里拔掉。按你给的思路：找到 iframe / id、class、name、src

@@ -11,6 +11,47 @@
 import * as THREE from 'three';
 import { COLORS } from './World.js';
 import { rayAABB } from '../core/Raycast.js';
+import { RoundedBoxGeometry } from '../../vendor/RoundedBoxGeometry.js';
+import { surfaceTextures } from './VisualAssets.js';
+
+let _targetTex = null;
+function getTargetPlateTexture() {
+  if (_targetTex) return _targetTex;
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#242b33';
+  g.fillRect(0, 0, 256, 256);
+  // 工业钢靶外框与警示斜纹
+  g.strokeStyle = '#ff6b35';
+  g.lineWidth = 10;
+  g.strokeRect(10, 10, 236, 236);
+  // 战术人形同心靶环
+  const rings = [
+    [92, '#323c47'],
+    [72, '#e2e8f0'],
+    [52, '#1e293b'],
+    [32, '#ff5232'],
+    [14, '#fef08a'],
+  ];
+  for (const [r, col] of rings) {
+    g.beginPath();
+    g.arc(128, 128, r, 0, Math.PI * 2);
+    g.fillStyle = col;
+    g.fill();
+  }
+  // 十字准星刻度线
+  g.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+  g.lineWidth = 2;
+  g.beginPath();
+  g.moveTo(128, 30); g.lineTo(128, 226);
+  g.moveTo(30, 128); g.lineTo(226, 128);
+  g.stroke();
+  _targetTex = new THREE.CanvasTexture(c);
+  _targetTex.colorSpace = THREE.SRGBColorSpace;
+  _targetTex.anisotropy = 4;
+  return _targetTex;
+}
 
 const RESPAWN_TIME = 3.0;
 const FALL_TIME = 0.38;
@@ -48,7 +89,10 @@ export class Targets {
 
     this._geoFor = (w, h, d) => {
       const key = `${w}|${h}|${d}`;
-      if (!this._geo.has(key)) this._geo.set(key, new THREE.BoxGeometry(w, h, d));
+      if (!this._geo.has(key)) {
+        const r = Math.min(0.028, w * 0.2, h * 0.2, d * 0.2);
+        this._geo.set(key, r > 0.004 ? new RoundedBoxGeometry(w, h, d, 2, r) : new THREE.BoxGeometry(w, h, d));
+      }
       return this._geo.get(key);
     };
 
@@ -64,9 +108,39 @@ export class Targets {
     group.rotation.y = spot.yaw || 0;
     this.scene.add(group);
 
-    const bodyMat = new THREE.MeshLambertMaterial({ color: COLORS.orange, flatShading: true });
-    const headMat = new THREE.MeshLambertMaterial({ color: COLORS.white, flatShading: true });
-    const postMat = new THREE.MeshLambertMaterial({ color: COLORS.metal, flatShading: true });
+    const metalTex = surfaceTextures('metal');
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: 0xd96b38,
+      normalMap: metalTex.normalMap,
+      normalScale: new THREE.Vector2(0.25, 0.25),
+      roughnessMap: metalTex.roughnessMap,
+      roughness: 0.45,
+      metalness: 0.48,
+      envMapIntensity: 1.1,
+    });
+    const headMat = new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      normalMap: metalTex.normalMap,
+      normalScale: new THREE.Vector2(0.2, 0.2),
+      roughness: 0.36,
+      metalness: 0.55,
+      envMapIntensity: 1.2,
+    });
+    const postMat = new THREE.MeshStandardMaterial({
+      color: 0x262d36,
+      normalMap: metalTex.normalMap,
+      normalScale: new THREE.Vector2(0.25, 0.25),
+      roughness: 0.34,
+      metalness: 0.85,
+      envMapIntensity: 1.25,
+    });
+    const plateMat = new THREE.MeshStandardMaterial({
+      map: getTargetPlateTexture(),
+      roughness: 0.42,
+      metalness: 0.35,
+      envMapIntensity: 1.0,
+    });
+    const ledMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff5a36).multiplyScalar(2.4) });
 
     const add = (w, h, d, x, y, z, mat, cast = true) => {
       const mesh = new THREE.Mesh(this._geoFor(w, h, d), mat);
@@ -77,20 +151,25 @@ export class Targets {
       return mesh;
     };
 
-    // 底座 + 立柱（细长件不投影，省一次 shadow pass 绘制）
-    add(0.58, 0.1, 0.58, 0, 0.05, 0, postMat, false);
-    add(0.16, 0.52, 0.16, 0, 0.36, 0, postMat, false);
+    // 重型钢靶底座 + 液压立柱
+    add(0.62, 0.08, 0.62, 0, 0.04, 0, postMat, false);
+    add(0.14, 0.54, 0.14, 0, 0.35, 0, postMat, false);
 
-    // 躯干 0.62 × 0.82 × 0.3（中心 y = 1.03 → 0.62~1.44）
-    add(0.62, 0.82, 0.3, 0, 1.03, 0, bodyMat);
-    // 胸环（视觉标记）
-    add(0.3, 0.3, 0.02, 0, 1.12, 0.16, headMat);
-    // 双臂
-    add(0.13, 0.52, 0.17, -0.375, 1.0, 0, bodyMat, false);
-    add(0.13, 0.52, 0.17, 0.375, 1.0, 0, bodyMat, false);
+    // 躯干战术钢靶背板 + 双面印刷靶环板
+    add(0.58, 0.78, 0.22, 0, 1.03, 0, bodyMat);
+    add(0.46, 0.54, 0.03, 0, 1.08, 0.12, plateMat, false);
+    add(0.46, 0.54, 0.03, 0, 1.08, -0.12, plateMat, false);
+    // 两侧警示灯条（提高暗夜靶位可读性）
+    add(0.03, 0.44, 0.04, -0.295, 1.08, 0, ledMat, false);
+    add(0.03, 0.44, 0.04, 0.295, 1.08, 0, ledMat, false);
+    // 战术肩甲护翼
+    add(0.12, 0.46, 0.14, -0.37, 1.02, 0, postMat, false);
+    add(0.12, 0.46, 0.14, 0.37, 1.02, 0, postMat, false);
 
-    // 头 0.26 立方（中心 y = 1.63 → 1.5~1.76）
-    const head = add(0.26, 0.26, 0.26, 0, 1.63, 0, headMat);
+    // 头部钢靶（带前/后爆头靶心环）
+    const head = add(0.25, 0.25, 0.22, 0, 1.63, 0, headMat);
+    add(0.18, 0.18, 0.025, 0, 1.63, 0.115, plateMat, false);
+    add(0.18, 0.18, 0.025, 0, 1.63, -0.115, plateMat, false);
 
     const dummy = {
       group,
